@@ -1,39 +1,51 @@
 package me.chrommob.minestore.platforms.bukkit;
 
 import me.chrommob.minestore.classloader.MineStoreBootstrapper;
-import me.chrommob.minestore.classloader.MineStoreClassLoader;
+import me.chrommob.minestore.classloader.MineStoreLauncher;
 import me.chrommob.minestore.classloader.MineStorePlugin;
 import me.chrommob.minestore.classloader.dependency.MineStoreDependencies;
 import me.chrommob.minestore.classloader.dependency.MineStorePluginDependency;
 import me.chrommob.minestore.classloader.repository.RepositoryRegistry;
+import me.chrommob.minestore.classloader.updater.PlatformSpec;
 import org.bukkit.plugin.java.JavaPlugin;
 
-import java.io.IOException;
 import java.util.*;
 
 public class MineStoreBukkitPlugin extends JavaPlugin implements MineStoreBootstrapper {
     private static final String MAIN_CLASS = "me.chrommob.minestore.platforms.bukkit.MineStoreBukkit";
-    private MineStorePlugin plugin;
-    private MineStoreClassLoader classLoader;
+    private MineStoreLauncher.LaunchResult launchResult;
 
     @Override
     public void onEnable() {
         try {
             Map<String, String> relocations = new HashMap<>();
+            Set<String> capabilities = new HashSet<>();
+            String kyoriArtifact;
             try {
                 Class.forName("net.kyori.adventure.text.minimessage.MiniMessage");
+                capabilities.add("kyori-native");
+                kyoriArtifact = "MineStore-Bukkit-Kyori-Native";
             } catch (ClassNotFoundException e) {
                 relocations.put("net.kyori", "me.chrommob.minestore.libs.net.kyori");
+                capabilities.add("kyori-compat");
+                kyoriArtifact = "MineStore-Bukkit-Kyori-Compat";
             }
-            classLoader = new MineStoreClassLoader(this.getClass().getClassLoader(), getDataFolder().toPath().resolve("dependencies").toFile(), relocations);
 
-            classLoader.add(getDependencies());
-            classLoader.addCommonJar(relocations);
-            classLoader.loadDependencies();
-            classLoader.removeUnusedDependencies();
-            Class<? extends MineStorePlugin> mainClass = (Class<? extends MineStorePlugin>) classLoader.loadClass(MAIN_CLASS);
-            plugin = mainClass.getDeclaredConstructor(JavaPlugin.class).newInstance(this);
-            plugin.onEnable();
+            PlatformSpec spec = new PlatformSpec(
+                    "bukkit",
+                    capabilities,
+                    relocations,
+                    getDependencies(),
+                    MAIN_CLASS,
+                    Arrays.asList("MineStore-Common", "MineStore-Bukkit", kyoriArtifact)
+            );
+            launchResult = MineStoreLauncher.launch(
+                    this.getClass().getClassLoader(),
+                    getDataFolder().toPath().resolve("dependencies").toFile(),
+                    spec,
+                    mainClass -> mainClass.getDeclaredConstructor(JavaPlugin.class).newInstance(this),
+                    true
+            );
         } catch (Exception e) {
             getLogger().severe("MineStore failed to start: " + e.getMessage());
             e.printStackTrace();
@@ -44,17 +56,14 @@ public class MineStoreBukkitPlugin extends JavaPlugin implements MineStoreBootst
 
     @Override
     public void onDisable() {
-        if (plugin == null) {
+        if (launchResult == null) {
             return;
         }
-        plugin.onDisable();
-        if (classLoader != null) {
-            try {
-                classLoader.close();
-            } catch (IOException e) {
-                e.printStackTrace();
-            }
+        MineStorePlugin plugin = launchResult.getPlugin();
+        if (plugin != null) {
+            plugin.onDisable();
         }
+        launchResult.close();
     }
 
     public MineStoreDependencies getDependencies() {

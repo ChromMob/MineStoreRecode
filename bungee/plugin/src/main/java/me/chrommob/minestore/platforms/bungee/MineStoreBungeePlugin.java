@@ -1,15 +1,16 @@
 package me.chrommob.minestore.platforms.bungee;
 
 import me.chrommob.minestore.classloader.MineStoreBootstrapper;
-import me.chrommob.minestore.classloader.MineStoreClassLoader;
+import me.chrommob.minestore.classloader.MineStoreLauncher;
 import me.chrommob.minestore.classloader.MineStorePlugin;
 import me.chrommob.minestore.classloader.dependency.MineStoreDependencies;
 import me.chrommob.minestore.classloader.dependency.MineStorePluginDependency;
-import me.chrommob.minestore.classloader.repository.MineStorePluginRepository;
 import me.chrommob.minestore.classloader.repository.RepositoryRegistry;
+import me.chrommob.minestore.classloader.updater.PlatformSpec;
 import net.md_5.bungee.api.plugin.Plugin;
 
-import java.io.IOException;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -17,24 +18,28 @@ import java.util.Set;
 
 public class MineStoreBungeePlugin extends Plugin implements MineStoreBootstrapper {
     private static final String MAIN_CLASS = "me.chrommob.minestore.platforms.bungee.MineStoreBungee";
-    private MineStorePlugin plugin;
-    private MineStoreClassLoader classLoader;
+    private MineStoreLauncher.LaunchResult launchResult;
 
     @Override
     public void onEnable() {
         try {
             Map<String, String> relocations = new HashMap<>();
             relocations.put("net.kyori", "me.chrommob.minestore.libs.net.kyori");
-            classLoader = new MineStoreClassLoader(this.getClass().getClassLoader(), getDataFolder().toPath().resolve("dependencies").toFile(), relocations);
-
-            classLoader.add(getDependencies());
-            classLoader.addCommonJar(relocations);
-            classLoader.loadDependencies();
-            classLoader.removeUnusedDependencies();
-
-            Class<? extends MineStorePlugin> mainClass = (Class<? extends MineStorePlugin>) classLoader.loadClass(MAIN_CLASS);
-            plugin = mainClass.getDeclaredConstructor(Plugin.class).newInstance(this);
-            plugin.onEnable();
+            PlatformSpec spec = new PlatformSpec(
+                    "bungee",
+                    Collections.emptySet(),
+                    relocations,
+                    getDependencies(),
+                    MAIN_CLASS,
+                    Arrays.asList("MineStore-Common", "MineStore-Bungee")
+            );
+            launchResult = MineStoreLauncher.launch(
+                    this.getClass().getClassLoader(),
+                    getDataFolder().toPath().resolve("dependencies").toFile(),
+                    spec,
+                    mainClass -> mainClass.getDeclaredConstructor(Plugin.class).newInstance(this),
+                    true
+            );
         } catch (Exception e) {
             e.printStackTrace();
         }
@@ -42,17 +47,14 @@ public class MineStoreBungeePlugin extends Plugin implements MineStoreBootstrapp
 
     @Override
     public void onDisable() {
-        if (plugin == null) {
+        if (launchResult == null) {
             return;
         }
-        plugin.onDisable();
-        if (classLoader != null) {
-            try {
-                classLoader.close();
-            } catch (IOException e) {
-                e.printStackTrace();
-            }
+        MineStorePlugin plugin = launchResult.getPlugin();
+        if (plugin != null) {
+            plugin.onDisable();
         }
+        launchResult.close();
     }
 
     @Override

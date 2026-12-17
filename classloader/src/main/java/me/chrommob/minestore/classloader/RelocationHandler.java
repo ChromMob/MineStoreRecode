@@ -11,6 +11,12 @@ public class RelocationHandler {
 
     private final Constructor<?> jarRelocatorConstructor;
     private final Method jarRelocatorRunMethod;
+
+    protected RelocationHandler() {
+        this.jarRelocatorConstructor = null;
+        this.jarRelocatorRunMethod = null;
+    }
+
     public RelocationHandler(MineStoreClassLoader classLoader) {
         try {
             Class<?> jarRelocatorClass = classLoader.loadClass(JAR_RELOCATOR_CLASS);

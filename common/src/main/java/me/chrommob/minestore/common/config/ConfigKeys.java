@@ -146,4 +146,28 @@ public final class ConfigKeys {
         public static final ConfigKey<String> USERNAME = new ConfigKey<>("username", "root", Collections.singletonList("The username of the MySQL database."));
         public static final ConfigKey<String> PASSWORD = new ConfigKey<>("password", "superSecretPassword", Collections.singletonList("The password of the MySQL database."));
     }
+
+    public static final class AUTO_UPDATE_KEYS {
+        private AUTO_UPDATE_KEYS() {}
+
+        public static final ConfigKey<String> MODE = new ConfigKey<>(
+                "mode",
+                "ask",
+                Arrays.asList(
+                        "Controls automatic inner-jar updates:",
+                        "  ask      - Check for signed updates on startup and notify admins to run /ms update (default).",
+                        "  auto     - Automatically download, verify, and apply signed updates on startup.",
+                        "  disabled - Never check for or download updates."
+                )
+        );
+        public static final ConfigKey<String> CHANNEL = new ConfigKey<>(
+                "channel",
+                "stable",
+                Arrays.asList(
+                        "Release channel to track for signed inner-jar updates:",
+                        "  stable - Releases built from master.",
+                        "  dev    - Pre-release builds from dev."
+                )
+        );
+    }
 }

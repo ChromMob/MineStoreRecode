@@ -3,20 +3,21 @@ package me.chrommob.minestore.platforms.hytale;
 import com.hypixel.hytale.server.core.plugin.JavaPlugin;
 import com.hypixel.hytale.server.core.plugin.JavaPluginInit;
 import me.chrommob.minestore.classloader.MineStoreBootstrapper;
-import me.chrommob.minestore.classloader.MineStoreClassLoader;
-import me.chrommob.minestore.classloader.MineStorePlugin;
+import me.chrommob.minestore.classloader.MineStoreLauncher;
 import me.chrommob.minestore.classloader.dependency.MineStoreDependencies;
 import me.chrommob.minestore.classloader.dependency.MineStorePluginDependency;
 import me.chrommob.minestore.classloader.repository.RepositoryRegistry;
-import org.jspecify.annotations.NonNull;
+import me.chrommob.minestore.classloader.updater.PlatformSpec;
 
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
 
 public class MineStoreHytalePlugin extends JavaPlugin implements MineStoreBootstrapper {
-    private MineStoreClassLoader classLoader;
     private static final String MAIN_CLASS = "me.chrommob.minestore.platforms.hytale.MineStoreHytale";
-    private MineStorePlugin plugin;
+    private MineStoreLauncher.LaunchResult launchResult;
+
     public MineStoreHytalePlugin(JavaPluginInit init) {
         super(init);
     }
@@ -24,15 +25,27 @@ public class MineStoreHytalePlugin extends JavaPlugin implements MineStoreBootst
     @Override
     protected void setup() {
         try {
-            classLoader = new MineStoreClassLoader(getClass().getClassLoader(), getDataDirectory().resolve("dependencies").toFile());
-
-            classLoader.add(getDependencies());
-            classLoader.addCommonJar();
-            classLoader.loadDependencies();
-            classLoader.removeUnusedDependencies();
-            Class<? extends MineStorePlugin> mainClass = (Class<? extends MineStorePlugin>) classLoader.loadClass(MAIN_CLASS);
-            plugin = mainClass.getDeclaredConstructor(JavaPlugin.class).newInstance(this);
-            plugin.onEnable();
+            Set<String> capabilities = new HashSet<>();
+            try {
+                Class.forName("net.kyori.adventure.text.minimessage.MiniMessage");
+            } catch (ClassNotFoundException e) {
+                capabilities.add("no-adventure");
+            }
+            PlatformSpec spec = new PlatformSpec(
+                    "hytale",
+                    capabilities,
+                    Collections.emptyMap(),
+                    getDependencies(),
+                    MAIN_CLASS,
+                    Arrays.asList("MineStore-Common", "MineStore-Hytale")
+            );
+            launchResult = MineStoreLauncher.launch(
+                    getClass().getClassLoader(),
+                    getDataDirectory().resolve("dependencies").toFile(),
+                    spec,
+                    mainClass -> mainClass.getDeclaredConstructor(JavaPlugin.class).newInstance(this),
+                    true
+            );
         } catch (Exception e) {
             e.printStackTrace();
         }

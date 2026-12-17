@@ -7,24 +7,19 @@ import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
 import com.velocitypowered.api.plugin.Plugin;
 import com.velocitypowered.api.plugin.annotation.DataDirectory;
 import com.velocitypowered.api.proxy.ProxyServer;
+import me.chrommob.minestore.api.stats.BuildConstats;
 import me.chrommob.minestore.classloader.MineStoreBootstrapper;
-import me.chrommob.minestore.classloader.MineStoreClassLoader;
+import me.chrommob.minestore.classloader.MineStoreLauncher;
 import me.chrommob.minestore.classloader.MineStorePlugin;
 import me.chrommob.minestore.classloader.dependency.MineStoreDependencies;
 import me.chrommob.minestore.classloader.dependency.MineStorePluginDependency;
-import me.chrommob.minestore.classloader.repository.MineStorePluginRepository;
 import me.chrommob.minestore.classloader.repository.RepositoryRegistry;
-import me.chrommob.minestore.api.stats.BuildConstats;
+import me.chrommob.minestore.classloader.updater.PlatformSpec;
 
-import java.io.File;
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.util.HashMap;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
-import java.util.Objects;
 import java.util.Set;
 import java.util.logging.Logger;
 
@@ -40,21 +35,33 @@ public class MineStoreVelocityPlugin implements MineStoreBootstrapper {
     @DataDirectory
     private Path dataPath;
 
-    private MineStorePlugin plugin;
-    private MineStoreClassLoader classLoader;
+    private MineStoreLauncher.LaunchResult launchResult;
 
     @Subscribe
     private void onProxyInitialization(ProxyInitializeEvent event) {
         try {
-            classLoader = new MineStoreClassLoader(getClass().getClassLoader(), dataPath.resolve("dependencies").toFile());
-
-            classLoader.add(getDependencies());
-            classLoader.addCommonJar();
-            classLoader.loadDependencies();
-            classLoader.removeUnusedDependencies();
-            Class<? extends MineStorePlugin> mainClass = (Class<? extends MineStorePlugin>) classLoader.loadClass(MAIN_CLASS);
-            plugin = mainClass.getDeclaredConstructor(Object.class, ProxyServer.class, Logger.class, Path.class).newInstance(this, server, logger, dataPath);
-            plugin.onEnable();
+            Set<String> capabilities = new HashSet<>();
+            try {
+                Class.forName("net.kyori.adventure.text.minimessage.MiniMessage");
+            } catch (ClassNotFoundException e) {
+                capabilities.add("no-adventure");
+            }
+            PlatformSpec spec = new PlatformSpec(
+                    "velocity",
+                    capabilities,
+                    Collections.emptyMap(),
+                    getDependencies(),
+                    MAIN_CLASS,
+                    Arrays.asList("MineStore-Common", "MineStore-Velocity")
+            );
+            launchResult = MineStoreLauncher.launch(
+                    getClass().getClassLoader(),
+                    dataPath.resolve("dependencies").toFile(),
+                    spec,
+                    mainClass -> mainClass.getDeclaredConstructor(Object.class, ProxyServer.class, Logger.class, Path.class)
+                            .newInstance(this, server, logger, dataPath),
+                    true
+            );
         } catch (Exception e) {
             e.printStackTrace();
         }
@@ -62,14 +69,14 @@ public class MineStoreVelocityPlugin implements MineStoreBootstrapper {
 
     @Subscribe
     public void onServerStop(ProxyShutdownEvent event) {
-        plugin.onDisable();
-        if (classLoader != null) {
-            try {
-                classLoader.close();
-            } catch (IOException e) {
-                e.printStackTrace();
-            }
+        if (launchResult == null) {
+            return;
         }
+        MineStorePlugin plugin = launchResult.getPlugin();
+        if (plugin != null) {
+            plugin.onDisable();
+        }
+        launchResult.close();
     }
 
     @Override

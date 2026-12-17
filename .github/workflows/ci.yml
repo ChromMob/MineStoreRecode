@@ -2,7 +2,7 @@ name: Build MineStoreRecode
 
 on:
   push:
-    branches: [master]
+    branches: [master, dev]
   workflow_dispatch:
 
 permissions:
@@ -28,38 +28,93 @@ jobs:
           java-version: '21'
           cache: gradle
 
-      - name: Build finalJar
+      - name: Determine release metadata
+        id: meta
         shell: bash
         run: |
           set -euo pipefail
-          chmod +x gradlew
-          ./gradlew finalJar --console=plain --stacktrace 2>&1 | tee build-console.log
-          echo "--- finalJar outputs ---"
-          ls -la build/libs
+          VER=$(grep -oP "^\s*version\s*=\s*'\K[^']+" build.gradle | head -1)
+          N=${{ github.run_number }}
+          BRANCH="${GITHUB_REF_NAME}"
+          if [[ "${BRANCH}" == "dev" ]]; then
+            CHANNEL="dev"
+            TAG="v${VER}-dev-b$(printf '%03d' "${N}")"
+          else
+            CHANNEL="stable"
+            TAG="v${VER}-b$(printf '%03d' "${N}")"
+          fi
+          echo "ver=${VER}" >> "${GITHUB_OUTPUT}"
+          echo "num=${N}" >> "${GITHUB_OUTPUT}"
+          echo "channel=${CHANNEL}" >> "${GITHUB_OUTPUT}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "base_url=https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}" >> "${GITHUB_OUTPUT}"
 
-      - name: Publish numbered release
+      - name: Build finalJar and signed OTA manifest
+        shell: bash
+        env:
+          OTA_SIGNING_PRIVATE_KEY: ${{ secrets.OTA_SIGNING_PRIVATE_KEY }}
+          OTA_KEY_ID: ${{ vars.OTA_KEY_ID || '2026-primary' }}
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew finalJar generateOtaManifest \
+            -PotaReleaseId="${{ steps.meta.outputs.tag }}" \
+            -PotaChannel="${{ steps.meta.outputs.channel }}" \
+            -PotaSerial="${{ steps.meta.outputs.num }}" \
+            -PotaBaseUrl="${{ steps.meta.outputs.base_url }}" \
+            --console=plain --stacktrace 2>&1 | tee build-console.log
+          echo "--- finalJar outputs ---"
+          ls -la build/libs build/ota build/ota/artifacts
+
+      - name: Publish numbered release and update OTA channel
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          VER=$(grep -oP "^\s*version\s*=\s*'\K[^']+" build.gradle | head -1)
-          N=${{ github.run_number }}
+          VER="${{ steps.meta.outputs.ver }}"
+          N="${{ steps.meta.outputs.num }}"
+          CHANNEL="${{ steps.meta.outputs.channel }}"
+          TAG="${{ steps.meta.outputs.tag }}"
           JAR=$(ls build/libs/MineStore-"${VER}"*.jar | head -1)
           cp "${JAR}" "MineStore-${VER}.jar"
-          TAG="v${VER}-b$(printf '%03d' "${N}")"
           SHA="${GITHUB_SHA::7}"
           MSG=$(git log -1 --pretty=%s)
           AUTHOR=$(git log -1 --pretty=%an)
           {
-            echo "Build #${N} · ${SHA} · ${AUTHOR}"
+            echo "Build #${N} · ${SHA} · ${AUTHOR} · channel: ${CHANNEL}"
             echo
             echo "${MSG}"
             echo
             echo "CI run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           } > release-notes.md
-          echo "Publishing ${TAG} (build #${N}) from ${SHA}"
-          gh release create "${TAG}" "MineStore-${VER}.jar" build-console.log \
-            --title "MineStore ${VER} · build #${N}" \
-            --notes-file release-notes.md \
-            --latest
+
+          ASSETS=("MineStore-${VER}.jar" build/ota/artifacts/*.jarjar build/ota/manifest.txt build-console.log)
+          if [[ -f build/ota/manifest.txt.sig ]]; then
+            ASSETS+=(build/ota/manifest.txt.sig)
+          fi
+
+          RELEASE_FLAGS=(--title "MineStore ${VER} · build #${N} (${CHANNEL})" --notes-file release-notes.md)
+          if [[ "${CHANNEL}" == "dev" ]]; then
+            RELEASE_FLAGS+=(--prerelease)
+          else
+            RELEASE_FLAGS+=(--latest)
+          fi
+
+          echo "Publishing ${TAG} (build #${N}, channel=${CHANNEL}) from ${SHA}"
+          gh release create "${TAG}" "${ASSETS[@]}" "${RELEASE_FLAGS[@]}"
+
+          if [[ -f build/ota/manifest.txt.sig ]]; then
+            OTA_TAG="ota-${CHANNEL}"
+            if gh release view "${OTA_TAG}" >/dev/null 2>&1; then
+              gh release upload "${OTA_TAG}" build/ota/manifest.txt build/ota/manifest.txt.sig --clobber
+            else
+              CREATE_FLAGS=(--title "MineStore OTA (${CHANNEL})" --notes "Signed OTA manifest pointer for ${CHANNEL} channel.")
+              if [[ "${CHANNEL}" == "dev" ]]; then
+                CREATE_FLAGS+=(--prerelease)
+              fi
+              gh release create "${OTA_TAG}" build/ota/manifest.txt build/ota/manifest.txt.sig "${CREATE_FLAGS[@]}"
+            fi
+          else
+            echo "OTA_SIGNING_PRIVATE_KEY is not configured; skipped updating ota-${CHANNEL} pointer release."
+          fi

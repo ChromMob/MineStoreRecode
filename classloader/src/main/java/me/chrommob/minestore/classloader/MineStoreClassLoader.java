@@ -3,6 +3,7 @@ package me.chrommob.minestore.classloader;
 import me.chrommob.minestore.classloader.dependency.MineStoreDependencies;
 import me.chrommob.minestore.classloader.dependency.MineStorePluginDependency;
 import me.chrommob.minestore.classloader.repository.RepositoryRegistry;
+import me.chrommob.minestore.classloader.updater.MineStoreUpdater;
 
 import java.io.File;
 import java.net.MalformedURLException;
@@ -15,9 +16,15 @@ import java.util.stream.IntStream;
 
 public class MineStoreClassLoader extends URLClassLoader {
     private final File folder;
+    private final File relocatorFolder;
     private final RelocationHandler relocationHandler;
+    private final Map<String, String> instanceAddonRelocations;
+    private final Map<String, String> effectiveRelocations;
     private final Set<MineStoreDependencies> dependencies = new HashSet<>();
     private final Set<MineStoreDependencies> loadedDependencies = new HashSet<>();
+    private final Set<File> used = new HashSet<>();
+    private volatile MineStoreUpdater updater;
+
     static {
         ClassLoader.registerAsParallelCapable();
     }
@@ -28,26 +35,71 @@ public class MineStoreClassLoader extends URLClassLoader {
         forceChildrenFirst.add("me.lucko.jarrelocator");
     }
 
-    public static final Map<String, String> defaultRelocations = new HashMap<>();
+    public static final Map<String, String> defaultRelocations;
     static {
-        defaultRelocations.put("com.mysql", "me.chrommob.libs.mysql");
-        defaultRelocations.put("io.leangen.geantyref", "me.chrommob.libs.geantyref");
-        defaultRelocations.put("org.incendo.cloud", "me.chrommob.libs.incendo");
-        defaultRelocations.put("com.google.gson", "me.chrommob.libs.gson");
+        Map<String, String> base = new HashMap<>();
+        base.put("com.mysql", "me.chrommob.libs.mysql");
+        base.put("io.leangen.geantyref", "me.chrommob.libs.geantyref");
+        base.put("org.incendo.cloud", "me.chrommob.libs.incendo");
+        base.put("com.google.gson", "me.chrommob.libs.gson");
+        defaultRelocations = Collections.unmodifiableMap(base);
     }
 
     public MineStoreClassLoader(ClassLoader parent, File folder, Map<String, String> addonRelocations) {
-        super(new URL[0], parent);
-        this.folder = folder;
-        defaultRelocations.putAll(addonRelocations);
-        removeNegatingRelocations(defaultRelocations);
-        loadRelocateDependencies();
-        relocationHandler = new RelocationHandler(this);
-        dependencies.add(getGlobalDependencies());
+        this(parent, folder, new File(folder, "relocator"), addonRelocations, true, false);
     }
 
     public MineStoreClassLoader(ClassLoader parent, File folder) {
         this(parent, folder, new HashMap<>());
+    }
+
+    public MineStoreClassLoader(
+            ClassLoader parent,
+            File folder,
+            File relocatorFolder,
+            Map<String, String> addonRelocations,
+            boolean includeGlobalDependencies
+    ) {
+        this(parent, folder, relocatorFolder, addonRelocations, includeGlobalDependencies, false);
+    }
+
+    private MineStoreClassLoader(
+            ClassLoader parent,
+            File folder,
+            File relocatorFolder,
+            Map<String, String> addonRelocations,
+            boolean includeGlobalDependencies,
+            boolean relocatorOnly
+    ) {
+        super(new URL[0], parent);
+        this.folder = folder;
+        this.relocatorFolder = relocatorFolder;
+        this.instanceAddonRelocations = addonRelocations == null ? Collections.emptyMap() : new HashMap<>(addonRelocations);
+        this.effectiveRelocations = new HashMap<>(defaultRelocations);
+        this.effectiveRelocations.putAll(this.instanceAddonRelocations);
+        removeNegatingRelocations(this.effectiveRelocations);
+
+        loadRelocateDependencies();
+        this.relocationHandler = new RelocationHandler(this);
+        if (!relocatorOnly && includeGlobalDependencies) {
+            add(getGlobalDependencies());
+        }
+    }
+
+    public static MineStoreClassLoader createRelocatorOnly(ClassLoader parent, File relocatorFolder) {
+        return new MineStoreClassLoader(parent, relocatorFolder, relocatorFolder, Collections.emptyMap(), false, true);
+    }
+
+    public RelocationHandler getRelocationHandler() {
+        return relocationHandler;
+    }
+
+    public MineStoreUpdater getUpdater() {
+        return updater;
+    }
+
+    public void setUpdater(MineStoreUpdater updater) {
+        this.updater = updater;
     }
 
     public void addJarToClassLoader(URL url) {
@@ -85,12 +137,13 @@ public class MineStoreClassLoader extends URLClassLoader {
                 );
     }
 
-
     public void add(MineStoreDependencies dependencies) {
+        for (MineStorePluginDependency dependency : dependencies.getDependencies()) {
+            dependency.applyAdditionalRelocations(instanceAddonRelocations);
+        }
         this.dependencies.add(dependencies);
     }
 
-    private final Set<File> used = new HashSet<>();
     public void loadDependencies() {
         if (checkConflict()) {
             throw new IllegalStateException("Conflicting dependencies found!");
@@ -100,7 +153,8 @@ public class MineStoreClassLoader extends URLClassLoader {
             if (loadedDependencies.contains(depend)) {
                 continue;
             }
-            for (URI dependencyJar : depend.getDependencyJars(folder, used, relocationHandler)) {
+            File targetFolder = isRelocatorSet(depend) ? relocatorFolder : folder;
+            for (URI dependencyJar : depend.getDependencyJars(targetFolder, used, relocationHandler)) {
                 try {
                     addJarToClassLoader(dependencyJar.toURL());
                 } catch (MalformedURLException e) {
@@ -111,16 +165,28 @@ public class MineStoreClassLoader extends URLClassLoader {
         }
     }
 
+    private boolean isRelocatorSet(MineStoreDependencies depend) {
+        for (MineStorePluginDependency dep : depend.getDependencies()) {
+            if (!dep.isSkipDefault()) {
+                return false;
+            }
+        }
+        return !depend.getDependencies().isEmpty();
+    }
+
     public void removeUnusedDependencies() {
-        for (File file : Objects.requireNonNull(folder.listFiles())) {
-            if (used.contains(file)) {
+        File[] files = folder.listFiles();
+        if (files == null) {
+            return;
+        }
+        for (File file : files) {
+            if (file.isDirectory() || used.contains(file)) {
                 continue;
             }
             System.out.println("Removing unused dependency: " + file.getName());
             file.delete();
         }
     }
-
 
     @Override
     public Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
@@ -147,27 +213,26 @@ public class MineStoreClassLoader extends URLClassLoader {
         return c;
     }
 
-
     private void loadRelocateDependencies() {
-        Set<MineStorePluginDependency> dependencies = new HashSet<>();
-        dependencies.add(new MineStorePluginDependency("org.ow2.asm", "asm", "9.2", RepositoryRegistry.MAVEN.getRepository(), true));
-        dependencies.add(new MineStorePluginDependency("org.ow2.asm", "asm-commons", "9.2", RepositoryRegistry.MAVEN.getRepository(), true));
-        dependencies.add(new MineStorePluginDependency("me.lucko", "jar-relocator", "1.7", RepositoryRegistry.MAVEN.getRepository(), true));
-        this.dependencies.add(new MineStoreDependencies(dependencies));
+        Set<MineStorePluginDependency> relocDeps = new HashSet<>();
+        relocDeps.add(new MineStorePluginDependency("org.ow2.asm", "asm", "9.2", RepositoryRegistry.MAVEN.getRepository(), true));
+        relocDeps.add(new MineStorePluginDependency("org.ow2.asm", "asm-commons", "9.2", RepositoryRegistry.MAVEN.getRepository(), true));
+        relocDeps.add(new MineStorePluginDependency("me.lucko", "jar-relocator", "1.7", RepositoryRegistry.MAVEN.getRepository(), true));
+        this.dependencies.add(new MineStoreDependencies(relocDeps));
         loadDependencies();
     }
 
     private MineStoreDependencies getGlobalDependencies() {
-        Set<MineStorePluginDependency> dependencies = new HashSet<>();
+        Set<MineStorePluginDependency> globalDeps = new HashSet<>();
 
-        dependencies.add(new MineStorePluginDependency("org.incendo", "cloud-core", "2.0.0", RepositoryRegistry.MAVEN.getRepository()));
-        dependencies.add(new MineStorePluginDependency("org.incendo", "cloud-annotations", "2.0.0", RepositoryRegistry.MAVEN.getRepository()));
-        dependencies.add(new MineStorePluginDependency("org.incendo", "cloud-services", "2.0.0", RepositoryRegistry.MAVEN.getRepository()));
-        dependencies.add(new MineStorePluginDependency("org.mariadb.jdbc", "mariadb-java-client", "3.5.3", RepositoryRegistry.MAVEN.getRepository()));
-        dependencies.add(new MineStorePluginDependency("com.mysql", "mysql-connector-j", "9.3.0", RepositoryRegistry.MAVEN.getRepository()));
-        dependencies.add(new MineStorePluginDependency("io.leangen.geantyref", "geantyref", "1.3.15", RepositoryRegistry.MAVEN.getRepository()));
+        globalDeps.add(new MineStorePluginDependency("org.incendo", "cloud-core", "2.0.0", RepositoryRegistry.MAVEN.getRepository()));
+        globalDeps.add(new MineStorePluginDependency("org.incendo", "cloud-annotations", "2.0.0", RepositoryRegistry.MAVEN.getRepository()));
+        globalDeps.add(new MineStorePluginDependency("org.incendo", "cloud-services", "2.0.0", RepositoryRegistry.MAVEN.getRepository()));
+        globalDeps.add(new MineStorePluginDependency("org.mariadb.jdbc", "mariadb-java-client", "3.5.3", RepositoryRegistry.MAVEN.getRepository()));
+        globalDeps.add(new MineStorePluginDependency("com.mysql", "mysql-connector-j", "9.3.0", RepositoryRegistry.MAVEN.getRepository()));
+        globalDeps.add(new MineStorePluginDependency("io.leangen.geantyref", "geantyref", "1.3.15", RepositoryRegistry.MAVEN.getRepository()));
 
-        return new MineStoreDependencies(dependencies);
+        return new MineStoreDependencies(globalDeps);
     }
 
     public void addCommonJar() {
@@ -175,18 +240,18 @@ public class MineStoreClassLoader extends URLClassLoader {
     }
 
     public void addCommonJar(Map<String, String> relocations) {
-        Set<MineStorePluginDependency> dependencies = new HashSet<>();
-        dependencies.add(new MineStorePluginDependency("", "MineStore-Common", "", relocations, null));
-        add(new MineStoreDependencies(dependencies));
+        Set<MineStorePluginDependency> commonDeps = new HashSet<>();
+        commonDeps.add(new MineStorePluginDependency("", "MineStore-Common", "", relocations, null));
+        add(new MineStoreDependencies(commonDeps));
     }
 
     public boolean relocateAddon() {
-        return !defaultRelocations.isEmpty();
+        return !effectiveRelocations.isEmpty();
     }
 
     public File remapAddon(File file) {
         File relocated = new File(folder, file.getName().replace(".jar", "-relocated.jar"));
-        relocationHandler.relocate(file, relocated, defaultRelocations);
+        relocationHandler.relocate(file, relocated, effectiveRelocations);
         return relocated;
     }
 }

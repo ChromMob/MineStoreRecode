@@ -17,6 +17,8 @@ import me.chrommob.minestore.api.scheduler.MineStoreScheduledTask;
 import me.chrommob.minestore.api.stats.BuildConstats;
 import me.chrommob.minestore.api.web.WebContext;
 import me.chrommob.minestore.classloader.MineStoreClassLoader;
+import me.chrommob.minestore.classloader.updater.MineStoreUpdater;
+import me.chrommob.minestore.classloader.updater.UpdateStatus;
 import me.chrommob.minestore.common.api.ApiHandler;
 import me.chrommob.minestore.common.authHolder.AuthHolder;
 import me.chrommob.minestore.common.commandGetters.WebListener;
@@ -136,6 +138,7 @@ public class MineStoreCommon {
             if (manager != null) {
                 manager.onJoin(event.getUsername());
             }
+            notifyAdminOfUpdate(event.getUsername());
         });
     }
     private static final DateTimeFormatter DEBUG_LOG_TIME_FORMAT =
@@ -421,6 +424,7 @@ public class MineStoreCommon {
         annotationParser.parse(new SetupCommand(this));
         annotationParser.parse(new AddonCommand(this));
         annotationParser.parse(new VersionCommand());
+        annotationParser.parse(new UpdateCommand());
     }
 
     private AnnotationParser<?> annotationParser;
@@ -752,5 +756,27 @@ public class MineStoreCommon {
 
     public ApiHandler apiHandler() {
         return apiHandler;
+    }
+
+    private void notifyAdminOfUpdate(String username) {
+        MineStoreUpdater updater = UpdateCommand.getUpdater();
+        if (updater == null || Registries.USER_GETTER.get() == null) {
+            return;
+        }
+        UpdateStatus status = updater.getStatus();
+        if (!status.hasPendingUpdate()) {
+            return;
+        }
+        AbstractUser abstractUser = Registries.USER_GETTER.get().get(username);
+        if (abstractUser == null || abstractUser.commonUser() == null || !abstractUser.commonUser().hasPermission("minestore.admin")) {
+            return;
+        }
+        if (status.isAvailableRequiresNewBootstrapper()) {
+            abstractUser.commonUser().sendMessage(Component.text("[MineStore] Update " + status.getAvailableReleaseVersion()
+                    + " is available, but requires updating the main plugin jar."));
+        } else {
+            abstractUser.commonUser().sendMessage(Component.text("[MineStore] Update " + status.getAvailableReleaseVersion()
+                    + " is available! Run /ms update to download and stage it for the next restart."));
+        }
     }
 }

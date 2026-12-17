@@ -231,8 +231,166 @@ tasks.register("copyJar", Copy) {
     into("src/main/resources/jars")
 }
 
+def bundleJars = project.hasProperty('bundleJars') && project.property('bundleJars').toString().toBoolean()
+
 tasks.processResources {
-    dependsOn(copyJar);
+    if (bundleJars) {
+        dependsOn(copyJar)
+    } else {
+        dependsOn(clearResources)
+    }
+}
+
+def otaBuildDir = layout.buildDirectory.dir("ota")
+def otaArtifactsDir = layout.buildDirectory.dir("ota/artifacts")
+def otaDepsFile = layout.buildDirectory.file("ota/deps.txt")
+
+tasks.register("stageOtaArtifacts", Copy) {
+    dependsOn(":common:shadowJar")
+    dependsOn(":hytale:hytale-impl:shadowJar")
+    dependsOn(":bukkit:bukkit-impl:shadowJar")
+    dependsOn(":bukkit:impl:kyori:compat:shadowJar")
+    dependsOn(":bukkit:impl:kyori:native:shadowJar")
+    dependsOn(":bungee:bungee-impl:shadowJar")
+    dependsOn(":velocity:velocity-impl:shadowJar")
+    dependsOn(":fabric:fabric-impl:remapJar")
+
+    from(project(":hytale:hytale-impl").tasks.named("shadowJar")) {
+        rename { "MineStore-Hytale.jarjar" }
+    }
+    from(project(":bukkit:bukkit-impl").tasks.named("shadowJar")) {
+        rename { "MineStore-Bukkit.jarjar" }
+    }
+    from(project(":bukkit:impl:kyori:compat").tasks.named("shadowJar")) {
+        rename { "MineStore-Bukkit-Kyori-Compat.jarjar" }
+    }
+    from(project(":bukkit:impl:kyori:native").tasks.named("shadowJar")) {
+        rename { "MineStore-Bukkit-Kyori-Native.jarjar" }
+    }
+    from(project(":bungee:bungee-impl").tasks.named("shadowJar")) {
+        rename { "MineStore-Bungee.jarjar" }
+    }
+    from(project(":velocity:velocity-impl").tasks.named("shadowJar")) {
+        rename { "MineStore-Velocity.jarjar" }
+    }
+    from(project(":fabric:fabric-impl").tasks.named("remapJar")) {
+        rename { "MineStore-Fabric.jarjar" }
+    }
+    from(project(":common").tasks.named("shadowJar")) {
+        rename { "MineStore-Common.jarjar" }
+    }
+
+    into(otaArtifactsDir)
+}
+
+tasks.register("generateOtaDeps") {
+    outputs.file(otaDepsFile)
+    doLast {
+        def specs = [
+                common: [
+                        "org.incendo:cloud-core:2.0.0",
+                        "org.incendo:cloud-annotations:2.0.0",
+                        "org.incendo:cloud-services:2.0.0",
+                        "org.mariadb.jdbc:mariadb-java-client:3.5.3",
+                        "com.mysql:mysql-connector-j:9.3.0",
+                        "io.leangen.geantyref:geantyref:1.3.15"
+                ],
+                bukkit: [
+                        "net.kyori:adventure-platform-bukkit:4.3.4",
+                        "net.kyori:adventure-platform-api:4.3.4",
+                        "net.kyori:adventure-platform-facet:4.3.4",
+                        "net.kyori:adventure-text-serializer-gson-legacy-impl:4.13.1",
+                        "net.kyori:adventure-nbt:4.13.1",
+                        "net.kyori:adventure-text-serializer-gson:4.13.1",
+                        "org.incendo:cloud-paper:2.0.1",
+                        "org.incendo:cloud-bukkit:2.0.1",
+                        "org.incendo:cloud-brigadier:2.0.1"
+                ],
+                bungee: [
+                        "org.incendo:cloud-bungee:2.0.0-beta.10",
+                        "net.kyori:adventure-text-minimessage:4.18.0",
+                        "net.kyori:adventure-platform-bungeecord:4.3.4",
+                        "net.kyori:adventure-platform-api:4.3.4",
+                        "net.kyori:adventure-platform-facet:4.3.4"
+                ],
+                velocity: [
+                        "org.incendo:cloud-velocity:2.0.0-beta.10",
+                        "org.incendo:cloud-brigadier:2.0.0-beta.10"
+                ],
+                "velocity-adventure": [
+                        "net.kyori:adventure-text-minimessage:4.18.0"
+                ],
+                fabric: [
+                        "net.kyori:adventure-text-minimessage:4.18.0"
+                ],
+                "hytale-adventure": [
+                        "net.kyori:adventure-text-minimessage:4.18.0"
+                ]
+        ]
+
+        def digest = java.security.MessageDigest.getInstance("SHA-256")
+        def lines = new ArrayList<String>()
+        def resolvedCache = new HashMap<String, String>()
+
+        specs.each { scope, coordsList ->
+            coordsList.eachWithIndex { coords, idx ->
+                def sha = resolvedCache.get(coords)
+                if (sha == null) {
+                    def cfg = configurations.detachedConfiguration(dependencies.create("${coords}@jar"))
+                    cfg.transitive = false
+                    def jarFile = cfg.singleFile
+                    digest.reset()
+                    byte[] bytes = java.nio.file.Files.readAllBytes(jarFile.toPath())
+                    byte[] hash = digest.digest(bytes)
+                    def sb = new StringBuilder(hash.length * 2)
+                    hash.each { b -> sb.append(String.format("%02x", b)) }
+                    sha = sb.toString()
+                    resolvedCache.put(coords, sha)
+                }
+                lines.add("dep.${scope}.${idx}=${coords}|${sha}|maven")
+            }
+        }
+
+        def outFile = otaDepsFile.get().asFile
+        outFile.parentFile.mkdirs()
+        outFile.text = lines.join("\n") + "\n"
+    }
+}
+
+tasks.register("generateOtaManifest", JavaExec) {
+    dependsOn("stageOtaArtifacts", "generateOtaDeps", ":MineStore-ClassLoader:classes")
+    classpath = project(":MineStore-ClassLoader").sourceSets.main.runtimeClasspath
+    mainClass = "me.chrommob.minestore.classloader.updater.ManifestTool"
+
+    doFirst {
+        def releaseId = project.findProperty("otaReleaseId")?.toString() ?: "v${project.version}-local"
+        def channel = project.findProperty("otaChannel")?.toString() ?: "stable"
+        def serial = project.findProperty("otaSerial")?.toString() ?: "1"
+        def minApi = project.findProperty("otaMinApi")?.toString() ?: "1"
+        def keyId = System.getenv("OTA_KEY_ID") ?: "2026-primary"
+        def baseUrl = project.findProperty("otaBaseUrl")?.toString() ?: "https://github.com/ChromMob/MineStoreRecode/releases/download/${releaseId}"
+
+        args(
+                "build",
+                "--output-dir", otaBuildDir.get().asFile.absolutePath,
+                "--release-id", releaseId,
+                "--release-version", project.version.toString(),
+                "--channel", channel,
+                "--serial", serial,
+                "--min-api", minApi,
+                "--key-id", keyId,
+                "--base-url", baseUrl,
+                "--artifacts-dir", otaArtifactsDir.get().asFile.absolutePath,
+                "--deps-file", otaDepsFile.get().asFile.absolutePath
+        )
+    }
+}
+
+tasks.register("generateOtaKeypair", JavaExec) {
+    dependsOn(":MineStore-ClassLoader:classes")
+    classpath = project(":MineStore-ClassLoader").sourceSets.main.runtimeClasspath
+    mainClass = "me.chrommob.minestore.classloader.updater.ManifestTool"
+    args("keygen")
 }
 
 dependencies {

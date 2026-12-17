@@ -85,6 +85,11 @@ public class PluginConfig extends ConfigWrapper {
         mysqlKeys.add(ConfigKeys.MYSQL_KEYS.PASSWORD);
         keys.add(new ConfigKey<>("mysql", mysqlKeys));
 
+        List<ConfigKey<?>> autoUpdateKeys = new ArrayList<>();
+        autoUpdateKeys.add(ConfigKeys.AUTO_UPDATE_KEYS.MODE);
+        autoUpdateKeys.add(ConfigKeys.AUTO_UPDATE_KEYS.CHANNEL);
+        keys.add(new ConfigKey<>("auto-update", autoUpdateKeys));
+
         return keys;
     }
 

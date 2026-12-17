@@ -1,15 +1,11 @@
 package me.chrommob.minestore.classloader.dependency;
 
-import me.chrommob.minestore.classloader.MineStoreBootstrapper;
 import me.chrommob.minestore.classloader.RelocationHandler;
-import me.chrommob.minestore.classloader.repository.MineStorePluginRepository;
 
-import javax.net.ssl.HttpsURLConnection;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
-import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.*;
@@ -29,6 +25,27 @@ public class MineStoreDependencies {
         for (MineStorePluginDependency dependency : dependencies) {
             File file = jarFile(folder, dependency);
             File relocated = relocatedFile(folder, dependency);
+            if (dependency.getExpectedSha256() != null) {
+                if (!dependency.verifyLocalSha256(file)) {
+                    Optional<byte[]> optional = dependency.download(dependency.getRepository());
+                    if (!optional.isPresent()) {
+                        System.out.println("Could not download verified dependency " + dependency.getName() + " " + dependency.getVersion());
+                        return false;
+                    }
+                    if (!writeAtomically(folder, file, optional.get())) {
+                        return false;
+                    }
+                }
+                used.add(file);
+                if (dependency.hasRelocations()) {
+                    if (!relocated.exists() && !relocate(relocationHandler, file, relocated, dependency.getRelocations())) {
+                        return false;
+                    }
+                    used.add(relocated);
+                }
+                continue;
+            }
+
             if (file.exists() && dependency.getRepository() != null) {
                 MineStorePluginDependency.Verification verification = offlineMode ? MineStorePluginDependency.Verification.UNKNOWN : dependency.verify(file, dependency.getRepository());
                 if (verification == MineStorePluginDependency.Verification.UNKNOWN) {
@@ -52,13 +69,7 @@ public class MineStoreDependencies {
                     System.out.println("Could not download " + dependency.getName() + " with version " + dependency.getVersion() + " from " + dependency.getRepository().getUrl());
                     return false;
                 }
-                try {
-                    // Write next to the target and move it in, so a crash never leaves a truncated jar in the cache.
-                    File temp = new File(folder, file.getName() + ".tmp");
-                    Files.write(temp.toPath(), optional.get());
-                    Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                } catch (IOException e) {
-                    e.printStackTrace(System.err);
+                if (!writeAtomically(folder, file, optional.get())) {
                     return false;
                 }
                 used.add(file);
@@ -70,7 +81,7 @@ public class MineStoreDependencies {
                 }
                 continue;
             }
-            if (dependency.getRepository() == null) {
+            if (dependency.getRepository() == null && dependency.getDirectUrl() == null) {
                 try {
                     boolean same = dependency.verify("/jars/" + dependency.getName() + ".jarjar", file);
                     if (!same) {
@@ -80,7 +91,9 @@ public class MineStoreDependencies {
                             System.out.println("Could not find " + dependency.getName() + ".jarjar in jars folder");
                             return false;
                         }
-                        Files.copy(in, file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                        try (InputStream closeable = in) {
+                            Files.copy(closeable, file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                        }
                     } else {
                         System.out.println("Using " + dependency.getName() + ".jarjar from jars folder");
                     }
@@ -100,6 +113,19 @@ public class MineStoreDependencies {
             return false;
         }
         return true;
+    }
+
+    private boolean writeAtomically(File folder, File target, byte[] bytes) {
+        try {
+            // Write next to the target and move it in, so a crash never leaves a truncated jar in the cache.
+            File temp = new File(folder, target.getName() + ".tmp");
+            Files.write(temp.toPath(), bytes);
+            Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            return true;
+        } catch (IOException e) {
+            e.printStackTrace(System.err);
+            return false;
+        }
     }
 
     private File jarFile(File folder, MineStorePluginDependency dependency) {
@@ -134,9 +160,8 @@ public class MineStoreDependencies {
         if (!folder.exists()) {
             folder.mkdirs();
         }
-        boolean offlineMode = !hasInternet();
         System.out.println("Downloading dependencies...");
-        boolean download = downloadToFolder(folder, used, relocationHandler, offlineMode);
+        boolean download = downloadToFolder(folder, used, relocationHandler, false);
         if (!download) {
             // Continuing would start a plugin with missing classes, and the cleanup afterwards would delete the cached jars.
             throw new IllegalStateException("MineStore could not load its dependencies (see the messages above), the plugin will not start.");
@@ -147,16 +172,5 @@ public class MineStoreDependencies {
             uris.add(file.toURI());
         }
         return Collections.unmodifiableList(uris);
-    }
-
-    private final URI GOOGLE = URI.create("http://google.com");
-
-    public boolean hasInternet() {
-        try {
-            GOOGLE.toURL().openConnection();
-            return true;
-        } catch (Exception e) {
-            return false;
-        }
     }
 }
