@@ -167,7 +167,7 @@ public final class ConfigKeys {
                 Arrays.asList(
                         "Release channel to track for signed inner-jar updates:",
                         "  stable - Production releases built from master.",
-                        "  dev    - Pre-release builds from dev."
+                        "  dev    - Pre-release builds from dev (falls back to stable if stable has a newer build or dev is unavailable)."
                 )
         );
     }

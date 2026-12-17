@@ -167,7 +167,7 @@ public class MineStoreUpdater {
         if (config.getMode() != UpdaterConfig.Mode.DISABLED) {
             boolean firstRunThin = !hasValidLocal && !bundledAvailable;
             if (firstRunThin || config.getMode() == UpdaterConfig.Mode.AUTO || config.getMode() == UpdaterConfig.Mode.ASK) {
-                Optional<VerifiedRemoteManifest> remote = fetchAndVerifyManifest(config.getChannel());
+                Optional<VerifiedRemoteManifest> remote = fetchTargetManifest(config.getChannel());
                 if (remote.isPresent()) {
                     ReleaseManifest manifest = remote.get().manifest;
                     if (manifest.getMinBootstrapperApi() > OtaTrustAnchors.BOOTSTRAPPER_API_VERSION) {
@@ -175,7 +175,7 @@ public class MineStoreUpdater {
                         availableId = manifest.getReleaseId();
                         availableVersion = manifest.getReleaseVersion();
                         System.out.println("[MineStore] Update " + availableVersion + " is available, but requires updating the main plugin jar.");
-                    } else if (isEligibleTarget(manifest, currentId, blocked)) {
+                    } else if (isEligibleTarget(manifest, config.getChannel(), currentId, blocked)) {
                         if (firstRunThin || config.getMode() == UpdaterConfig.Mode.AUTO) {
                             ActionResult staged = stageAndActivate(remote.get(), spec, parentClassLoader);
                             if (staged.isSuccess()) {
@@ -323,7 +323,7 @@ public class MineStoreUpdater {
             return new ActionResult(false, "Auto-update is disabled in config.yml.");
         }
 
-        Optional<VerifiedRemoteManifest> remote = fetchAndVerifyManifest(config.getChannel());
+        Optional<VerifiedRemoteManifest> remote = fetchTargetManifest(config.getChannel());
         if (!remote.isPresent()) {
             return new ActionResult(false, "Could not fetch or verify the release manifest for channel '" + config.getChannel().configName() + "'.");
         }
@@ -339,7 +339,7 @@ public class MineStoreUpdater {
             return new ActionResult(false, "Update " + manifest.getReleaseVersion() + " requires updating the main plugin jar.");
         }
 
-        if (!isEligibleTarget(manifest, activeId, blocked)) {
+        if (!isEligibleTarget(manifest, config.getChannel(), activeId, blocked)) {
             this.status = withModeAndChannel(prev, config.getMode(), config.getChannel(), null, null, false, null);
             return new ActionResult(true, "You are already up to date on channel '" + config.getChannel().configName() + "'.");
         }
@@ -358,7 +358,7 @@ public class MineStoreUpdater {
             return new ActionResult(false, "Auto-update is disabled in config.yml.");
         }
 
-        Optional<VerifiedRemoteManifest> remote = fetchAndVerifyManifest(config.getChannel());
+        Optional<VerifiedRemoteManifest> remote = fetchTargetManifest(config.getChannel());
         if (!remote.isPresent()) {
             return new ActionResult(false, "Failed to fetch or verify the signed release manifest for channel '" + config.getChannel().configName() + "'.");
         }
@@ -381,7 +381,7 @@ public class MineStoreUpdater {
             return new ActionResult(true, "Release " + manifest.getReleaseVersion() + " is already staged. Restart the server to apply it.");
         }
         String currentTarget = readSingleLine(currentFile);
-        if (!isEligibleTarget(manifest, prev.getActiveReleaseId(), blocked)) {
+        if (!isEligibleTarget(manifest, config.getChannel(), prev.getActiveReleaseId(), blocked)) {
             if (manifest.getReleaseId().equals(currentTarget)) {
                 return new ActionResult(true, "Release " + manifest.getReleaseVersion() + " is already active or staged.");
             }
@@ -510,6 +510,21 @@ public class MineStoreUpdater {
         return true;
     }
 
+    private Optional<VerifiedRemoteManifest> fetchTargetManifest(UpdaterConfig.Channel configuredChannel) {
+        Optional<VerifiedRemoteManifest> primary = fetchAndVerifyManifest(configuredChannel);
+        if (configuredChannel != UpdaterConfig.Channel.DEV) {
+            return primary;
+        }
+        Optional<VerifiedRemoteManifest> stable = fetchAndVerifyManifest(UpdaterConfig.Channel.STABLE);
+        if (!primary.isPresent()) {
+            return stable;
+        }
+        if (stable.isPresent() && stable.get().manifest.getSerial() > primary.get().manifest.getSerial()) {
+            return stable;
+        }
+        return primary;
+    }
+
     private Optional<VerifiedRemoteManifest> fetchAndVerifyManifest(UpdaterConfig.Channel channel) {
         if (pinnedKeys.isEmpty()) {
             return Optional.empty();
@@ -538,7 +553,8 @@ public class MineStoreUpdater {
         }
     }
 
-    private boolean isEligibleTarget(ReleaseManifest remote, String activeId, Set<String> blocked) {
+    private boolean isEligibleTarget(ReleaseManifest remote, UpdaterConfig.Channel configuredChannel,
+                                     String activeId, Set<String> blocked) {
         if (blocked.contains(remote.getReleaseId())) {
             return false;
         }
@@ -552,7 +568,8 @@ public class MineStoreUpdater {
             return false;
         }
         ReleaseManifest activeManifest = activeId == null ? null : findVerifiedLocalManifest(activeId, Collections.emptySet());
-        if (activeManifest != null && activeManifest.getChannel() == remote.getChannel()) {
+        if (activeManifest != null
+                && (configuredChannel == UpdaterConfig.Channel.DEV || activeManifest.getChannel() == remote.getChannel())) {
             return remote.getSerial() > activeManifest.getSerial();
         }
         return true;

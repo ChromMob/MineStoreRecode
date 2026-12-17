@@ -279,4 +279,58 @@ public class MineStoreUpdaterTest {
         assertTrue(rolledBack.isSuccess());
         assertEquals("v3.9.3-b002", boot3.getBootCandidates(spec).get(0));
     }
+
+    @Test
+    public void devChannelFallsBackToNewerStableAndUpgradesBackToNewerDev() throws Exception {
+        writeConfig("auto", "dev");
+        publishRelease("dev", "v3.9.2-dev-b010", "3.9.2-dev", "dev", 10L, 1,
+                "common-dev-10".getBytes(StandardCharsets.UTF_8), "vel-dev-10".getBytes(StandardCharsets.UTF_8));
+
+        MineStoreUpdater boot1 = newUpdater();
+        boot1.prepareForBoot(spec, getClass().getClassLoader());
+        assertEquals("v3.9.2-dev-b010", boot1.getBootCandidates(spec).get(0));
+        boot1.markBootSucceeded("v3.9.2-dev-b010");
+
+        // Stable gets a newer release (serial 12 > dev serial 10): dev channel should adopt stable.
+        publishRelease("stable", "v3.10.0-b012", "3.10.0", "stable", 12L, 1,
+                "common-stable-12".getBytes(StandardCharsets.UTF_8), "vel-stable-12".getBytes(StandardCharsets.UTF_8));
+        MineStoreUpdater boot2 = newUpdater();
+        boot2.prepareForBoot(spec, getClass().getClassLoader());
+        assertEquals("v3.10.0-b012", boot2.getBootCandidates(spec).get(0));
+        boot2.markBootSucceeded("v3.10.0-b012");
+
+        // Dev gets an even newer release (serial 13 > 12): should upgrade back to dev.
+        publishRelease("dev", "v3.10.1-dev-b013", "3.10.1-dev", "dev", 13L, 1,
+                "common-dev-13".getBytes(StandardCharsets.UTF_8), "vel-dev-13".getBytes(StandardCharsets.UTF_8));
+        MineStoreUpdater boot3 = newUpdater();
+        boot3.prepareForBoot(spec, getClass().getClassLoader());
+        assertEquals("v3.10.1-dev-b013", boot3.getBootCandidates(spec).get(0));
+        boot3.markBootSucceeded("v3.10.1-dev-b013");
+
+        // If dev disappears while stable is still older (serial 12 < 13), do not downgrade.
+        remoteFiles.remove(BASE_URL + "/dev/manifest.txt");
+        remoteFiles.remove(BASE_URL + "/dev/manifest.txt.sig");
+        MineStoreUpdater boot4 = newUpdater();
+        boot4.prepareForBoot(spec, getClass().getClassLoader());
+        assertEquals("v3.10.1-dev-b013", boot4.getBootCandidates(spec).get(0));
+        boot4.markBootSucceeded("v3.10.1-dev-b013");
+        MineStoreUpdater.ActionResult check = boot4.checkForUpdates();
+        assertTrue(check.isSuccess());
+        assertEquals(null, boot4.getStatus().getAvailableReleaseId());
+        MineStoreUpdater.ActionResult stage = boot4.approveAndStageUpdate();
+        assertTrue(stage.isSuccess());
+        assertEquals(null, boot4.getStatus().getStagedReleaseId());
+        assertEquals("v3.10.1-dev-b013", boot4.getBootCandidates(spec).get(0));
+    }
+
+    @Test
+    public void devChannelUsesStableWhenDevManifestMissingOnFirstRun() throws Exception {
+        writeConfig("ask", "dev");
+        publishRelease("stable", "v3.10.0-b012", "3.10.0", "stable", 12L, 1,
+                "common-stable-12".getBytes(StandardCharsets.UTF_8), "vel-stable-12".getBytes(StandardCharsets.UTF_8));
+
+        MineStoreUpdater boot = newUpdater();
+        boot.prepareForBoot(spec, getClass().getClassLoader());
+        assertEquals("v3.10.0-b012", boot.getBootCandidates(spec).get(0));
+    }
 }

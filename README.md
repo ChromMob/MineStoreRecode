@@ -99,7 +99,7 @@ auto-update:
   mode: ask
   # Release channel to track for signed inner-jar updates:
   #   stable - Production releases built from master.
-  #   dev    - Pre-release builds from dev.
+  #   dev    - Pre-release builds from dev (falls back to stable if stable has a newer build or dev is unavailable).
   channel: stable
 ```
 ## Auto-Updates
@@ -111,7 +111,7 @@ MineStore ships a thin loader jar (`MineStore-Loader-<loaderVersion>.jar`) and d
   - `auto`: Automatically downloads, verifies, and stages newer compatible releases on startup before enabling.
   - `disabled`: Skips all update checks and boots from cached jars.
   - On a brand-new install with no cached or bundled inner jars (and `mode` not `disabled`), MineStore automatically fetches the initial signed release so the plugin works out of the box.
-- **`auto-update.channel`**: `stable` (built from `master`) or `dev` (pre-releases built from `dev`).
+- **`auto-update.channel`**: `stable` (built from `master`) or `dev` (pre-releases built from `dev`; automatically falls back to `stable` if `stable` has a newer build or `dev` is unavailable).
 
 ### Admin Commands
 - `/ms update` (`minestore.admin`) — Downloads, verifies, relocates, and stages the latest signed release on the configured channel for the next server restart.
