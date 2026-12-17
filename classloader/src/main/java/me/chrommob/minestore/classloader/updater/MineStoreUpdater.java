@@ -92,7 +92,7 @@ public class MineStoreUpdater {
                 dependenciesFolder,
                 (url, connectMs, readMs) -> MineStorePluginDependency.downloadUrl(url, null, connectMs, readMs),
                 OtaTrustAnchors.loadPinnedKeys(),
-                "https://github.com/" + OtaTrustAnchors.DEFAULT_REPO_OWNER + "/" + OtaTrustAnchors.DEFAULT_REPO_NAME + "/releases/download"
+                OtaTrustAnchors.DEFAULT_OTA_BASE_URL
         );
     }
 
@@ -514,9 +514,9 @@ public class MineStoreUpdater {
         if (pinnedKeys.isEmpty()) {
             return Optional.empty();
         }
-        String tagUrl = manifestBaseUrl + "/" + channel.releaseTag();
-        Optional<byte[]> manifestBytes = fetcher.get(tagUrl + "/manifest.txt", MANIFEST_CONNECT_TIMEOUT_MS, MANIFEST_READ_TIMEOUT_MS);
-        Optional<byte[]> sigBytes = fetcher.get(tagUrl + "/manifest.txt.sig", MANIFEST_CONNECT_TIMEOUT_MS, MANIFEST_READ_TIMEOUT_MS);
+        String channelUrl = manifestBaseUrl + "/" + channel.configName();
+        Optional<byte[]> manifestBytes = fetcher.get(channelUrl + "/manifest.txt", MANIFEST_CONNECT_TIMEOUT_MS, MANIFEST_READ_TIMEOUT_MS);
+        Optional<byte[]> sigBytes = fetcher.get(channelUrl + "/manifest.txt.sig", MANIFEST_CONNECT_TIMEOUT_MS, MANIFEST_READ_TIMEOUT_MS);
         if (!manifestBytes.isPresent() || !sigBytes.isPresent()) {
             return Optional.empty();
         }

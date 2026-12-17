@@ -88,7 +88,14 @@ public class PluginConfig extends ConfigWrapper {
         List<ConfigKey<?>> autoUpdateKeys = new ArrayList<>();
         autoUpdateKeys.add(ConfigKeys.AUTO_UPDATE_KEYS.MODE);
         autoUpdateKeys.add(ConfigKeys.AUTO_UPDATE_KEYS.CHANNEL);
-        keys.add(new ConfigKey<>("auto-update", autoUpdateKeys));
+        keys.add(new ConfigKey<>(
+                "auto-update",
+                autoUpdateKeys,
+                Arrays.asList(
+                        "Controls over-the-air updates of MineStore's inner plugin jars (no outer jar replacement needed).",
+                        "All manifests are signed with ECDSA P-256, every jar is verified by SHA-256 and byte size, and failed boots roll back automatically."
+                )
+        ));
 
         return keys;
     }

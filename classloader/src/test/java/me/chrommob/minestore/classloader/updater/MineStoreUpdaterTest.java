@@ -32,7 +32,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class MineStoreUpdaterTest {
-    private static final String BASE_URL = "https://github.com/ChromMob/MineStoreRecode/releases/download";
+    private static final String BASE_URL = "https://chrommob.github.io/MineStoreRecode";
 
     @Rule
     public TemporaryFolder temp = new TemporaryFolder();
@@ -108,9 +108,9 @@ public class MineStoreUpdaterTest {
         return new MineStoreUpdater(depsFolder, fetcher, pinnedKeys, BASE_URL, stager);
     }
 
-    private void publishRelease(String tag, String releaseId, String version, String channel, long serial, int minApi, byte[] commonJar, byte[] velocityJar) throws Exception {
-        String commonUrl = BASE_URL + "/" + releaseId + "/MineStore-Common.jarjar";
-        String velUrl = BASE_URL + "/" + releaseId + "/MineStore-Velocity.jarjar";
+    private void publishRelease(String channelPath, String releaseId, String version, String channel, long serial, int minApi, byte[] commonJar, byte[] velocityJar) throws Exception {
+        String commonUrl = BASE_URL + "/" + channelPath + "/" + releaseId + "/MineStore-Common.jarjar";
+        String velUrl = BASE_URL + "/" + channelPath + "/" + releaseId + "/MineStore-Velocity.jarjar";
         remoteFiles.put(commonUrl, commonJar);
         remoteFiles.put(velUrl, velocityJar);
 
@@ -132,8 +132,8 @@ public class MineStoreUpdaterTest {
         byte[] manifestBytes = ReleaseManifest.toCanonicalBytes(entries);
         byte[] sigBytes = (ManifestTool.sign(manifestBytes, privB64) + "\n").getBytes(StandardCharsets.UTF_8);
 
-        remoteFiles.put(BASE_URL + "/" + tag + "/manifest.txt", manifestBytes);
-        remoteFiles.put(BASE_URL + "/" + tag + "/manifest.txt.sig", sigBytes);
+        remoteFiles.put(BASE_URL + "/" + channelPath + "/manifest.txt", manifestBytes);
+        remoteFiles.put(BASE_URL + "/" + channelPath + "/manifest.txt.sig", sigBytes);
     }
 
     private void writeConfig(String mode, String channel) throws Exception {
@@ -144,7 +144,7 @@ public class MineStoreUpdaterTest {
     @Test
     public void firstRunInstallsThenAskModeNotifiesAndStagesOnApproval() throws Exception {
         writeConfig("ask", "stable");
-        publishRelease("ota-stable", "v3.9.2-b001", "3.9.2", "stable", 1L, 1,
+        publishRelease("stable", "v3.9.2-b001", "3.9.2", "stable", 1L, 1,
                 "common-1".getBytes(StandardCharsets.UTF_8), "vel-1".getBytes(StandardCharsets.UTF_8));
 
         MineStoreUpdater firstBoot = newUpdater();
@@ -154,7 +154,7 @@ public class MineStoreUpdaterTest {
         firstBoot.markBootSucceeded("v3.9.2-b001");
 
         // Publish newer release on stable channel.
-        publishRelease("ota-stable", "v3.9.3-b002", "3.9.3", "stable", 2L, 1,
+        publishRelease("stable", "v3.9.3-b002", "3.9.3", "stable", 2L, 1,
                 "common-2".getBytes(StandardCharsets.UTF_8), "vel-2".getBytes(StandardCharsets.UTF_8));
 
         MineStoreUpdater secondBoot = newUpdater();
@@ -179,7 +179,7 @@ public class MineStoreUpdaterTest {
     @Test
     public void rejectsTamperedArtifactAndDowngrade() throws Exception {
         writeConfig("auto", "stable");
-        publishRelease("ota-stable", "v3.9.2-b010", "3.9.2", "stable", 10L, 1,
+        publishRelease("stable", "v3.9.2-b010", "3.9.2", "stable", 10L, 1,
                 "common-10".getBytes(StandardCharsets.UTF_8), "vel-10".getBytes(StandardCharsets.UTF_8));
 
         MineStoreUpdater firstBoot = newUpdater();
@@ -187,16 +187,16 @@ public class MineStoreUpdaterTest {
         firstBoot.markBootSucceeded("v3.9.2-b010");
 
         // Publish serial 11 with tampered bytes at the artifact URL.
-        publishRelease("ota-stable", "v3.9.3-b011", "3.9.3", "stable", 11L, 1,
+        publishRelease("stable", "v3.9.3-b011", "3.9.3", "stable", 11L, 1,
                 "common-11".getBytes(StandardCharsets.UTF_8), "vel-11".getBytes(StandardCharsets.UTF_8));
-        remoteFiles.put(BASE_URL + "/v3.9.3-b011/MineStore-Common.jarjar", "tampered!".getBytes(StandardCharsets.UTF_8));
+        remoteFiles.put(BASE_URL + "/stable/v3.9.3-b011/MineStore-Common.jarjar", "tampered!".getBytes(StandardCharsets.UTF_8));
 
         MineStoreUpdater tamperedBoot = newUpdater();
         tamperedBoot.prepareForBoot(spec, getClass().getClassLoader());
         assertEquals(Collections.singletonList("v3.9.2-b010"), tamperedBoot.getBootCandidates(spec));
 
         // Publish lower serial 9 (downgrade attempt) with valid signature.
-        publishRelease("ota-stable", "v3.9.1-b009", "3.9.1", "stable", 9L, 1,
+        publishRelease("stable", "v3.9.1-b009", "3.9.1", "stable", 9L, 1,
                 "common-9".getBytes(StandardCharsets.UTF_8), "vel-9".getBytes(StandardCharsets.UTF_8));
         MineStoreUpdater downgradeBoot = newUpdater();
         downgradeBoot.prepareForBoot(spec, getClass().getClassLoader());
@@ -206,7 +206,7 @@ public class MineStoreUpdaterTest {
     @Test
     public void disabledModeMakesZeroNetworkCalls() throws Exception {
         writeConfig("ask", "stable");
-        publishRelease("ota-stable", "v3.9.2-b001", "3.9.2", "stable", 1L, 1,
+        publishRelease("stable", "v3.9.2-b001", "3.9.2", "stable", 1L, 1,
                 "common-1".getBytes(StandardCharsets.UTF_8), "vel-1".getBytes(StandardCharsets.UTF_8));
         MineStoreUpdater firstBoot = newUpdater();
         firstBoot.prepareForBoot(spec, getClass().getClassLoader());
@@ -223,13 +223,13 @@ public class MineStoreUpdaterTest {
     @Test
     public void failedBootBlocksBadReleaseAndRollsBackToLastGood() throws Exception {
         writeConfig("auto", "stable");
-        publishRelease("ota-stable", "v3.9.2-b001", "3.9.2", "stable", 1L, 1,
+        publishRelease("stable", "v3.9.2-b001", "3.9.2", "stable", 1L, 1,
                 "common-1".getBytes(StandardCharsets.UTF_8), "vel-1".getBytes(StandardCharsets.UTF_8));
         MineStoreUpdater boot1 = newUpdater();
         boot1.prepareForBoot(spec, getClass().getClassLoader());
         boot1.markBootSucceeded("v3.9.2-b001");
 
-        publishRelease("ota-stable", "v3.9.3-b002", "3.9.3", "stable", 2L, 1,
+        publishRelease("stable", "v3.9.3-b002", "3.9.3", "stable", 2L, 1,
                 "common-2".getBytes(StandardCharsets.UTF_8), "vel-2".getBytes(StandardCharsets.UTF_8));
         MineStoreUpdater boot2 = newUpdater();
         boot2.prepareForBoot(spec, getClass().getClassLoader());
@@ -247,20 +247,20 @@ public class MineStoreUpdaterTest {
     @Test
     public void rollbackCommandRestoresLastGoodAndSkipsIncompatibleMinApi() throws Exception {
         writeConfig("auto", "stable");
-        publishRelease("ota-stable", "v3.9.2-b001", "3.9.2", "stable", 1L, 1,
+        publishRelease("stable", "v3.9.2-b001", "3.9.2", "stable", 1L, 1,
                 "common-1".getBytes(StandardCharsets.UTF_8), "vel-1".getBytes(StandardCharsets.UTF_8));
         MineStoreUpdater boot1 = newUpdater();
         boot1.prepareForBoot(spec, getClass().getClassLoader());
         boot1.markBootSucceeded("v3.9.2-b001");
 
-        publishRelease("ota-stable", "v3.9.3-b002", "3.9.3", "stable", 2L, 1,
+        publishRelease("stable", "v3.9.3-b002", "3.9.3", "stable", 2L, 1,
                 "common-2".getBytes(StandardCharsets.UTF_8), "vel-2".getBytes(StandardCharsets.UTF_8));
         MineStoreUpdater boot2 = newUpdater();
         boot2.prepareForBoot(spec, getClass().getClassLoader());
         boot2.markBootSucceeded("v3.9.3-b002");
 
         // Publish min_api=99 (requires newer bootstrapper) -> should not stage.
-        publishRelease("ota-stable", "v4.0.0-b003", "4.0.0", "stable", 3L, 99,
+        publishRelease("stable", "v4.0.0-b003", "4.0.0", "stable", 3L, 99,
                 "common-3".getBytes(StandardCharsets.UTF_8), "vel-3".getBytes(StandardCharsets.UTF_8));
         MineStoreUpdater boot3 = newUpdater();
         boot3.prepareForBoot(spec, getClass().getClassLoader());
@@ -270,7 +270,7 @@ public class MineStoreUpdaterTest {
 
         // Manual rollback command points back to v3.9.2-b001? Wait: markBootSucceeded("v3.9.3-b002") updated last-good to v3.9.3-b002.
         // Stage v3.9.4-b004, then test rollbackToLastGood() restores v3.9.3-b002 before v3.9.4-b004 is booted!
-        publishRelease("ota-stable", "v3.9.4-b004", "3.9.4", "stable", 4L, 1,
+        publishRelease("stable", "v3.9.4-b004", "3.9.4", "stable", 4L, 1,
                 "common-4".getBytes(StandardCharsets.UTF_8), "vel-4".getBytes(StandardCharsets.UTF_8));
         writeConfig("ask", "stable");
         MineStoreUpdater.ActionResult staged = boot3.approveAndStageUpdate();

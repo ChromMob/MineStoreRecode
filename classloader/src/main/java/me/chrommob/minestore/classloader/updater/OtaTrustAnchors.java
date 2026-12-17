@@ -17,6 +17,7 @@ public final class OtaTrustAnchors {
     public static final int BOOTSTRAPPER_API_VERSION = 1;
     public static final String DEFAULT_REPO_OWNER = "ChromMob";
     public static final String DEFAULT_REPO_NAME = "MineStoreRecode";
+    public static final String DEFAULT_OTA_BASE_URL = "https://chrommob.github.io/MineStoreRecode";
 
     private static final Map<String, String> PINNED_PUBLIC_KEY_B64;
     static {
@@ -28,6 +29,7 @@ public final class OtaTrustAnchors {
     }
 
     private static final Set<String> TRUSTED_HOSTS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            "chrommob.github.io",
             "github.com",
             "objects.githubusercontent.com",
             "release-assets.githubusercontent.com",

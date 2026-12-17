@@ -368,7 +368,7 @@ tasks.register("generateOtaManifest", JavaExec) {
         def serial = project.findProperty("otaSerial")?.toString() ?: "1"
         def minApi = project.findProperty("otaMinApi")?.toString() ?: "1"
         def keyId = System.getenv("OTA_KEY_ID") ?: "2026-primary"
-        def baseUrl = project.findProperty("otaBaseUrl")?.toString() ?: "https://github.com/ChromMob/MineStoreRecode/releases/download/${releaseId}"
+        def baseUrl = project.findProperty("otaBaseUrl")?.toString() ?: "https://chrommob.github.io/MineStoreRecode/${channel}/${releaseId}"
 
         args(
                 "build",

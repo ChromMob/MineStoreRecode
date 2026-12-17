@@ -27,23 +27,17 @@ public final class UpdaterConfig {
     }
 
     public enum Channel {
-        STABLE("stable", "ota-stable"),
-        DEV("dev", "ota-dev");
+        STABLE("stable"),
+        DEV("dev");
 
         private final String configName;
-        private final String releaseTag;
 
-        Channel(String configName, String releaseTag) {
+        Channel(String configName) {
             this.configName = configName;
-            this.releaseTag = releaseTag;
         }
 
         public String configName() {
             return configName;
-        }
-
-        public String releaseTag() {
-            return releaseTag;
         }
 
         public static Channel fromString(String value) {

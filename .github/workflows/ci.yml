@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-minestore
   cancel-in-progress: false
 
 jobs:
@@ -54,7 +54,7 @@ jobs:
           echo "num=${N}" >> "${GITHUB_OUTPUT}"
           echo "channel=${CHANNEL}" >> "${GITHUB_OUTPUT}"
           echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
-          echo "base_url=https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "base_url=https://chrommob.github.io/MineStoreRecode/${CHANNEL}/${TAG}" >> "${GITHUB_OUTPUT}"
 
       - name: Build finalJar and signed OTA manifest
         shell: bash
@@ -74,7 +74,52 @@ jobs:
           echo "--- finalJar outputs ---"
           ls -la build/libs build/ota build/ota/artifacts
 
-      - name: Publish numbered release and update OTA channel
+      - name: Upload outer jar workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MineStore-${{ steps.meta.outputs.ver }}-${{ steps.meta.outputs.channel }}
+          path: build/libs/MineStore-${{ steps.meta.outputs.ver }}.jar
+
+      - name: Publish OTA channel to gh-pages
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ ! -f build/ota/manifest.txt.sig ]]; then
+            echo "OTA_SIGNING_PRIVATE_KEY is not configured; skipping gh-pages OTA publish."
+            exit 0
+          fi
+
+          CHANNEL="${{ steps.meta.outputs.channel }}"
+          TAG="${{ steps.meta.outputs.tag }}"
+          REPO_URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          SITE_DIR="/tmp/gh-pages-site"
+          rm -rf "${SITE_DIR}"
+
+          if git ls-remote --heads "${REPO_URL}" gh-pages | grep -q gh-pages; then
+            git clone --depth 1 --branch gh-pages "${REPO_URL}" "${SITE_DIR}"
+            rm -rf "${SITE_DIR}/.git"
+          else
+            mkdir -p "${SITE_DIR}"
+          fi
+
+          rm -rf "${SITE_DIR}/${CHANNEL}"
+          mkdir -p "${SITE_DIR}/${CHANNEL}/${TAG}"
+          cp build/ota/manifest.txt build/ota/manifest.txt.sig "${SITE_DIR}/${CHANNEL}/"
+          cp build/ota/artifacts/*.jarjar "${SITE_DIR}/${CHANNEL}/${TAG}/"
+          touch "${SITE_DIR}/.nojekyll"
+
+          cd "${SITE_DIR}"
+          git init -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Publish OTA ${CHANNEL} ${TAG}"
+          git push --force "${REPO_URL}" gh-pages
+
+      - name: Publish clean GitHub release (master only)
+        if: steps.meta.outputs.channel == 'stable'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -82,7 +127,6 @@ jobs:
           set -euo pipefail
           VER="${{ steps.meta.outputs.ver }}"
           N="${{ steps.meta.outputs.num }}"
-          CHANNEL="${{ steps.meta.outputs.channel }}"
           TAG="${{ steps.meta.outputs.tag }}"
           JAR=$(ls build/libs/MineStore-"${VER}"*.jar | head -1)
           cp "${JAR}" "MineStore-${VER}.jar"
@@ -90,39 +134,15 @@ jobs:
           MSG=$(git log -1 --pretty=%s)
           AUTHOR=$(git log -1 --pretty=%an)
           {
-            echo "Build #${N} · ${SHA} · ${AUTHOR} · channel: ${CHANNEL}"
+            echo "Build #${N} · ${SHA} · ${AUTHOR}"
             echo
             echo "${MSG}"
             echo
             echo "CI run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           } > release-notes.md
-
-          ASSETS=("MineStore-${VER}.jar" build/ota/artifacts/*.jarjar build/ota/manifest.txt build-console.log)
-          if [[ -f build/ota/manifest.txt.sig ]]; then
-            ASSETS+=(build/ota/manifest.txt.sig)
-          fi
-
-          RELEASE_FLAGS=(--title "MineStore ${VER} · build #${N} (${CHANNEL})" --notes-file release-notes.md)
-          if [[ "${CHANNEL}" == "dev" ]]; then
-            RELEASE_FLAGS+=(--prerelease)
-          else
-            RELEASE_FLAGS+=(--latest)
-          fi
-
-          echo "Publishing ${TAG} (build #${N}, channel=${CHANNEL}) from ${SHA}"
-          gh release create "${TAG}" "${ASSETS[@]}" "${RELEASE_FLAGS[@]}"
-
-          if [[ -f build/ota/manifest.txt.sig ]]; then
-            OTA_TAG="ota-${CHANNEL}"
-            if gh release view "${OTA_TAG}" >/dev/null 2>&1; then
-              gh release upload "${OTA_TAG}" build/ota/manifest.txt build/ota/manifest.txt.sig --clobber
-            else
-              CREATE_FLAGS=(--title "MineStore OTA (${CHANNEL})" --notes "Signed OTA manifest pointer for ${CHANNEL} channel.")
-              if [[ "${CHANNEL}" == "dev" ]]; then
-                CREATE_FLAGS+=(--prerelease)
-              fi
-              gh release create "${OTA_TAG}" build/ota/manifest.txt build/ota/manifest.txt.sig "${CREATE_FLAGS[@]}"
-            fi
-          else
-            echo "OTA_SIGNING_PRIVATE_KEY is not configured; skipped updating ota-${CHANNEL} pointer release."
-          fi
+          echo "Publishing ${TAG} (build #${N}) from ${SHA}"
+          gh release create "${TAG}" "MineStore-${VER}.jar" build-console.log \
+            --target "${GITHUB_SHA}" \
+            --title "MineStore ${VER} · build #${N}" \
+            --notes-file release-notes.md \
+            --latest

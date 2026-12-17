@@ -154,10 +154,11 @@ public final class ConfigKeys {
                 "mode",
                 "ask",
                 Arrays.asList(
-                        "Controls automatic inner-jar updates:",
-                        "  ask      - Check for signed updates on startup and notify admins to run /ms update (default).",
-                        "  auto     - Automatically download, verify, and apply signed updates on startup.",
-                        "  disabled - Never check for or download updates."
+                        "Controls when MineStore downloads signed inner-jar updates (changes take effect on restart):",
+                        "  ask      - Check for signed updates on startup and notify admins (minestore.admin) to run /ms update (default).",
+                        "             Note: on a fresh install with no cached jars, the initial release is still downloaded on first boot.",
+                        "  auto     - Automatically download, verify, and stage signed updates on startup before enabling.",
+                        "  disabled - Never check for or download updates; keep running currently cached jars."
                 )
         );
         public static final ConfigKey<String> CHANNEL = new ConfigKey<>(
@@ -165,7 +166,7 @@ public final class ConfigKeys {
                 "stable",
                 Arrays.asList(
                         "Release channel to track for signed inner-jar updates:",
-                        "  stable - Releases built from master.",
+                        "  stable - Production releases built from master.",
                         "  dev    - Pre-release builds from dev."
                 )
         );

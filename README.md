@@ -3,9 +3,10 @@ A recode of the MineStore plugin for Minecraft servers.
 Download the plugin from my [JENKINS](https://js.chrommob.fun) server here: [MineStoreRecode](https://js.chrommob.fun/job/MineStore/)
 # Table of Contents
 1. [Configuration](#Configuration)
-2. [Permissions](#Permissions)
-3. [Placeholders](#Placeholders)
-4. [Addons](#Addons)
+2. [Auto-Updates](#Auto-Updates)
+3. [Permissions](#Permissions)
+4. [Placeholders](#Placeholders)
+5. [Addons](#Addons)
 ## Configuration
 ### config.yml
 ```yaml
@@ -87,7 +88,41 @@ buy-gui:
     status: <dark_green>%message%</dark_green>
     # Format of the URL of the subscription management.
     url: <click:open_url:%url%><yellow>%url%</yellow></click>
+# Controls over-the-air updates of MineStore's inner plugin jars (no outer jar replacement needed).
+# All manifests are signed with ECDSA P-256, every jar is verified by SHA-256 and byte size, and failed boots roll back automatically.
+auto-update:
+  # Controls when MineStore downloads signed inner-jar updates (changes take effect on restart):
+  #   ask      - Check for signed updates on startup and notify admins (minestore.admin) to run /ms update (default).
+  #              Note: on a fresh install with no cached jars, the initial release is still downloaded on first boot.
+  #   auto     - Automatically download, verify, and stage signed updates on startup before enabling.
+  #   disabled - Never check for or download updates; keep running currently cached jars.
+  mode: ask
+  # Release channel to track for signed inner-jar updates:
+  #   stable - Production releases built from master.
+  #   dev    - Pre-release builds from dev.
+  channel: stable
 ```
+## Auto-Updates
+MineStore ships a thin bootstrapper jar (`MineStore-<version>.jar`) and downloads its signed inner platform and common modules from `https://chrommob.github.io/MineStoreRecode` into `plugins/MineStore/dependencies/releases/` (or the equivalent mod/proxy data directory).
+
+### Modes & Channels
+- **`auto-update.mode`**:
+  - `ask` *(default)*: Checks the configured channel on startup and notifies the console and joining players with `minestore.admin` when a newer compatible release is available. Run `/ms update` to download and stage it for the next restart.
+  - `auto`: Automatically downloads, verifies, and stages newer compatible releases on startup before enabling.
+  - `disabled`: Skips all update checks and boots from cached jars.
+  - On a brand-new install with no cached or bundled inner jars (and `mode` not `disabled`), MineStore automatically fetches the initial signed release so the plugin works out of the box.
+- **`auto-update.channel`**: `stable` (built from `master`) or `dev` (pre-releases built from `dev`).
+
+### Admin Commands
+- `/ms update` (`minestore.admin`) — Downloads, verifies, relocates, and stages the latest signed release on the configured channel for the next server restart.
+- `/ms update check` (`minestore.admin`) — Checks the configured channel for an update on demand.
+- `/ms update rollback` (`minestore.admin`) — Switches the next boot target back to the last known good release.
+- `/ms version` (`minestore.version`) — Displays website version, active inner release ID/channel, bootstrapper version, and any pending/staged update.
+
+### Safety & Local Development
+- **Cryptographic verification**: Manifests are verified with pinned ECDSA P-256 public keys (`SHA256withECDSA`), anti-downgrade per-channel serial numbers, `bootstrapper.min_api` compatibility checks, HTTPS host allowlisting, and per-file SHA-256 + byte-size verification.
+- **Atomic staging & rollback**: Updates are staged in `.staging` before switching `current.txt`. If a new release fails to load or enable, it is recorded in `blocked.txt` and MineStore automatically rolls back to `last-good.txt`.
+- **Local bundled builds**: To build a self-contained jar with `/jars/*.jarjar` bundled inside (e.g. for offline testing), run `./gradlew finalJar -PbundleJars=true`.
 ## Language
 ### en_US.yml
 ```yaml
@@ -111,6 +146,10 @@ buy-gui:
   message: <dark_green>To buy <red><bold>%package%</bold></red> click <click:open_url:%buy_url%><bold><gold>HERE</gold></bold></click>!
 ```
 ## Permissions
+- **minestore.admin**
+  - Allows the player to receive join notifications for pending updates and configuration errors, and to run `/ms update`, `/ms update check`, and `/ms update rollback`.
+- **minestore.version**
+  - Allows the player to use `/ms version` to inspect the website, bootstrapper, and active OTA release versions.
 - **minestore.auth**
   - Allows the player to use the `/minestore auth` command. This command allows the player to authenticate their Minecraft account with MineStore website.
 - **minestore.buy**
