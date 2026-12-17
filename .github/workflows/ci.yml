@@ -33,7 +33,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: gradle
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Cache Fabric Loom remapped artifacts
+        uses: actions/cache@v5
+        with:
+          path: |
+            fabric/impl/.gradle/loom-cache
+            fabric/plugin/.gradle/loom-cache
+          key: loom-cache-${{ runner.os }}-${{ hashFiles('fabric/gradle.properties') }}
 
       - name: Determine release metadata
         id: meta
@@ -65,6 +75,7 @@ jobs:
           set -euo pipefail
           chmod +x gradlew
           ./gradlew finalJar generateOtaManifest \
+            --parallel --build-cache \
             -Porg.gradle.java.installations.paths="${{ steps.jdk27.outputs.path }}" \
             -PotaReleaseId="${{ steps.meta.outputs.tag }}" \
             -PotaChannel="${{ steps.meta.outputs.channel }}" \
@@ -75,7 +86,7 @@ jobs:
           ls -la build/libs build/ota build/ota/artifacts
 
       - name: Upload outer jar workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: MineStore-${{ steps.meta.outputs.ver }}-${{ steps.meta.outputs.channel }}
           path: build/libs/MineStore-${{ steps.meta.outputs.ver }}.jar
