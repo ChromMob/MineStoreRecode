@@ -21,6 +21,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Set up JDK 27
+        id: jdk27
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '27'
+
       - name: Set up JDK 21
         uses: actions/setup-java@v6
         with:
@@ -58,6 +65,7 @@ jobs:
           set -euo pipefail
           chmod +x gradlew
           ./gradlew finalJar generateOtaManifest \
+            -Porg.gradle.java.installations.paths="${{ steps.jdk27.outputs.path }}" \
             -PotaReleaseId="${{ steps.meta.outputs.tag }}" \
             -PotaChannel="${{ steps.meta.outputs.channel }}" \
             -PotaSerial="${{ steps.meta.outputs.num }}" \
