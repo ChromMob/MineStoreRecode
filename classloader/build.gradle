@@ -3,7 +3,7 @@ def templateDest = layout.buildDirectory.dir('generated/sources/templates')
 
 def generateTemplates = tasks.register('generateTemplates', Copy) { task ->
     def props = [
-            'version': project.version,
+            'version': rootProject.property('loaderVersion').toString(),
     ]
     task.inputs.properties props
 

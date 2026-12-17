@@ -7,7 +7,7 @@ import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
 import com.velocitypowered.api.plugin.Plugin;
 import com.velocitypowered.api.plugin.annotation.DataDirectory;
 import com.velocitypowered.api.proxy.ProxyServer;
-import me.chrommob.minestore.api.stats.BuildConstats;
+import me.chrommob.minestore.classloader.ClassLoaderConstants;
 import me.chrommob.minestore.classloader.MineStoreBootstrapper;
 import me.chrommob.minestore.classloader.MineStoreLauncher;
 import me.chrommob.minestore.classloader.MineStorePlugin;
@@ -23,7 +23,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.logging.Logger;
 
-@Plugin(id = "minestore", name = "MineStore", version = BuildConstats.VERSION, description = "MineStore plugin for Velocity", authors = {"chrommob"})
+@Plugin(id = "minestore", name = "MineStore", version = ClassLoaderConstants.BOOTSTRAPPER_VERSION, description = "MineStore plugin for Velocity", authors = {"chrommob"})
 public class MineStoreVelocityPlugin implements MineStoreBootstrapper {
     private static final String MAIN_CLASS = "me.chrommob.minestore.platforms.velocity.MineStoreVelocity";
 

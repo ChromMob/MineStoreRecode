@@ -3,6 +3,7 @@ package me.chrommob.minestore.common.commands;
 import me.chrommob.minestore.api.interfaces.user.AbstractUser;
 import me.chrommob.minestore.api.stats.BuildConstats;
 import me.chrommob.minestore.classloader.updater.MineStoreUpdater;
+import me.chrommob.minestore.classloader.updater.OtaTrustAnchors;
 import me.chrommob.minestore.classloader.updater.UpdateStatus;
 import me.chrommob.minestore.common.MineStoreCommon;
 import org.incendo.cloud.annotations.Command;
@@ -13,24 +14,24 @@ public class VersionCommand {
     @Command("minestore|ms version")
     public void onVersion(AbstractUser abstractUser) {
         abstractUser.commonUser().sendMessage("MineStore website version: " + MineStoreCommon.version().toString());
-        abstractUser.commonUser().sendMessage("MineStore plugin version: " + BuildConstats.VERSION);
         MineStoreUpdater updater = UpdateCommand.getUpdater();
         if (updater == null) {
+            abstractUser.commonUser().sendMessage("MineStore plugin version: " + BuildConstats.VERSION);
             return;
         }
         UpdateStatus status = updater.getStatus();
-        abstractUser.commonUser().sendMessage("MineStore bootstrapper version: " + status.getBootstrapperVersion());
         if (status.isRunningBundled()) {
-            abstractUser.commonUser().sendMessage("MineStore active release: bundled");
-        } else if (status.getActiveReleaseId() != null) {
+            abstractUser.commonUser().sendMessage("MineStore plugin version: " + BuildConstats.VERSION + " (bundled)");
+        } else {
             String channel = status.getActiveChannel() != null ? status.getActiveChannel().configName() : "unknown";
-            abstractUser.commonUser().sendMessage("MineStore active release: " + status.getActiveReleaseId() + " (" + channel + ")");
+            abstractUser.commonUser().sendMessage("MineStore plugin version: " + BuildConstats.VERSION + " (" + channel + ")");
         }
-        if (status.getStagedReleaseId() != null) {
-            abstractUser.commonUser().sendMessage("MineStore staged update (restart to apply): " + status.getStagedReleaseId());
+        abstractUser.commonUser().sendMessage("MineStore loader version: " + status.getBootstrapperVersion() + " (api " + OtaTrustAnchors.BOOTSTRAPPER_API_VERSION + ")");
+        if (status.getStagedReleaseVersion() != null) {
+            abstractUser.commonUser().sendMessage("MineStore staged update (restart to apply): " + status.getStagedReleaseVersion());
         } else if (status.hasPendingUpdate()) {
             if (status.isAvailableRequiresNewBootstrapper()) {
-                abstractUser.commonUser().sendMessage("MineStore update available (requires new main jar): " + status.getAvailableReleaseVersion());
+                abstractUser.commonUser().sendMessage("MineStore update available (requires new loader jar): " + status.getAvailableReleaseVersion());
             } else {
                 abstractUser.commonUser().sendMessage("MineStore update available (run /ms update): " + status.getAvailableReleaseVersion());
             }

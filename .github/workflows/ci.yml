@@ -4,6 +4,12 @@ on:
   push:
     branches: [master, dev]
   workflow_dispatch:
+    inputs:
+      publish_loader_release:
+        description: 'Force publish/update GitHub Release for MineStore-Loader'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -50,21 +56,26 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VER=$(grep -oP "^\s*version\s*=\s*'\K[^']+" build.gradle | head -1)
+          BASE_VER=$(grep -oP "^pluginVersion=\K\S+" gradle.properties | head -1)
+          LOADER_VER=$(grep -oP "^loaderVersion=\K\S+" gradle.properties | head -1)
           N=${{ github.run_number }}
           BRANCH="${GITHUB_REF_NAME}"
           if [[ "${BRANCH}" == "dev" ]]; then
             CHANNEL="dev"
-            TAG="v${VER}-dev-b$(printf '%03d' "${N}")"
+            PLUGIN_VER="${BASE_VER}-dev-${N}"
           else
             CHANNEL="stable"
-            TAG="v${VER}-b$(printf '%03d' "${N}")"
+            PLUGIN_VER="${BASE_VER}-b${N}"
           fi
-          echo "ver=${VER}" >> "${GITHUB_OUTPUT}"
+          RELEASE_ID="${PLUGIN_VER}"
+          LOADER_TAG="loader-v${LOADER_VER}"
+          echo "plugin_ver=${PLUGIN_VER}" >> "${GITHUB_OUTPUT}"
+          echo "loader_ver=${LOADER_VER}" >> "${GITHUB_OUTPUT}"
+          echo "loader_tag=${LOADER_TAG}" >> "${GITHUB_OUTPUT}"
           echo "num=${N}" >> "${GITHUB_OUTPUT}"
           echo "channel=${CHANNEL}" >> "${GITHUB_OUTPUT}"
-          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
-          echo "base_url=https://chrommob.github.io/MineStoreRecode/${CHANNEL}/${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "release_id=${RELEASE_ID}" >> "${GITHUB_OUTPUT}"
+          echo "base_url=https://chrommob.github.io/MineStoreRecode/${CHANNEL}/${RELEASE_ID}" >> "${GITHUB_OUTPUT}"
 
       - name: Build finalJar and signed OTA manifest
         shell: bash
@@ -77,7 +88,8 @@ jobs:
           ./gradlew finalJar generateOtaManifest \
             --parallel --build-cache \
             -Porg.gradle.java.installations.paths="${{ steps.jdk27.outputs.path }}" \
-            -PotaReleaseId="${{ steps.meta.outputs.tag }}" \
+            -PpluginVersion="${{ steps.meta.outputs.plugin_ver }}" \
+            -PotaReleaseId="${{ steps.meta.outputs.release_id }}" \
             -PotaChannel="${{ steps.meta.outputs.channel }}" \
             -PotaSerial="${{ steps.meta.outputs.num }}" \
             -PotaBaseUrl="${{ steps.meta.outputs.base_url }}" \
@@ -88,8 +100,8 @@ jobs:
       - name: Upload outer jar workflow artifact
         uses: actions/upload-artifact@v7
         with:
-          name: MineStore-${{ steps.meta.outputs.ver }}-${{ steps.meta.outputs.channel }}
-          path: build/libs/MineStore-${{ steps.meta.outputs.ver }}.jar
+          name: MineStore-Loader-${{ steps.meta.outputs.loader_ver }}-${{ steps.meta.outputs.channel }}
+          path: build/libs/MineStore-Loader-${{ steps.meta.outputs.loader_ver }}.jar
 
       - name: Publish OTA channel to gh-pages
         shell: bash
@@ -103,7 +115,7 @@ jobs:
           fi
 
           CHANNEL="${{ steps.meta.outputs.channel }}"
-          TAG="${{ steps.meta.outputs.tag }}"
+          RELEASE_ID="${{ steps.meta.outputs.release_id }}"
           REPO_URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           SITE_DIR="/tmp/gh-pages-site"
           rm -rf "${SITE_DIR}"
@@ -116,9 +128,9 @@ jobs:
           fi
 
           rm -rf "${SITE_DIR}/${CHANNEL}"
-          mkdir -p "${SITE_DIR}/${CHANNEL}/${TAG}"
+          mkdir -p "${SITE_DIR}/${CHANNEL}/${RELEASE_ID}"
           cp build/ota/manifest.txt build/ota/manifest.txt.sig "${SITE_DIR}/${CHANNEL}/"
-          cp build/ota/artifacts/*.jarjar "${SITE_DIR}/${CHANNEL}/${TAG}/"
+          cp build/ota/artifacts/*.jarjar "${SITE_DIR}/${CHANNEL}/${RELEASE_ID}/"
           touch "${SITE_DIR}/.nojekyll"
 
           cd "${SITE_DIR}"
@@ -126,34 +138,40 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "Publish OTA ${CHANNEL} ${TAG}"
+          git commit -m "Publish OTA ${CHANNEL} ${RELEASE_ID}"
           git push --force "${REPO_URL}" gh-pages
 
-      - name: Publish clean GitHub release (master only)
-        if: steps.meta.outputs.channel == 'stable'
+      - name: Publish Loader GitHub release (when loaderVersion is new)
+        if: steps.meta.outputs.channel == 'stable' || github.event.inputs.publish_loader_release == true
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          VER="${{ steps.meta.outputs.ver }}"
-          N="${{ steps.meta.outputs.num }}"
-          TAG="${{ steps.meta.outputs.tag }}"
-          JAR=$(ls build/libs/MineStore-"${VER}"*.jar | head -1)
-          cp "${JAR}" "MineStore-${VER}.jar"
+          LOADER_VER="${{ steps.meta.outputs.loader_ver }}"
+          LOADER_TAG="${{ steps.meta.outputs.loader_tag }}"
+          FORCE="${{ github.event.inputs.publish_loader_release || 'false' }}"
+          JAR="build/libs/MineStore-Loader-${LOADER_VER}.jar"
           SHA="${GITHUB_SHA::7}"
-          MSG=$(git log -1 --pretty=%s)
-          AUTHOR=$(git log -1 --pretty=%an)
+
+          if gh release view "${LOADER_TAG}" >/dev/null 2>&1; then
+            if [[ "${FORCE}" == "true" ]]; then
+              echo "Updating existing loader release ${LOADER_TAG}"
+              gh release upload "${LOADER_TAG}" "${JAR}" --clobber
+            else
+              echo "Loader release ${LOADER_TAG} already exists; skipping GitHub Release creation."
+            fi
+            exit 0
+          fi
+
           {
-            echo "Build #${N} · ${SHA} · ${AUTHOR}"
-            echo
-            echo "${MSG}"
+            echo "MineStore Loader ${LOADER_VER} (initial OTA plugin version: ${{ steps.meta.outputs.plugin_ver }})"
             echo
             echo "CI run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           } > release-notes.md
-          echo "Publishing ${TAG} (build #${N}) from ${SHA}"
-          gh release create "${TAG}" "MineStore-${VER}.jar" build-console.log \
+          echo "Publishing ${LOADER_TAG} from ${SHA}"
+          gh release create "${LOADER_TAG}" "${JAR}" \
             --target "${GITHUB_SHA}" \
-            --title "MineStore ${VER} · build #${N}" \
+            --title "MineStore Loader ${LOADER_VER}" \
             --notes-file release-notes.md \
             --latest

@@ -103,7 +103,7 @@ auto-update:
   channel: stable
 ```
 ## Auto-Updates
-MineStore ships a thin bootstrapper jar (`MineStore-<version>.jar`) and downloads its signed inner platform and common modules from `https://chrommob.github.io/MineStoreRecode` into `plugins/MineStore/dependencies/releases/` (or the equivalent mod/proxy data directory).
+MineStore ships a thin loader jar (`MineStore-Loader-<loaderVersion>.jar`) and downloads its signed inner platform and common modules from `https://chrommob.github.io/MineStoreRecode` into `plugins/MineStore/dependencies/releases/` (or the equivalent mod/proxy data directory). Inner plugin versions use `<pluginVersion>-b<build>` on `stable` (e.g. `3.9.2-b15`) and `<pluginVersion>-dev-<build>` on `dev` (e.g. `3.9.2-dev-15`).
 
 ### Modes & Channels
 - **`auto-update.mode`**:
@@ -117,7 +117,7 @@ MineStore ships a thin bootstrapper jar (`MineStore-<version>.jar`) and download
 - `/ms update` (`minestore.admin`) — Downloads, verifies, relocates, and stages the latest signed release on the configured channel for the next server restart.
 - `/ms update check` (`minestore.admin`) — Checks the configured channel for an update on demand.
 - `/ms update rollback` (`minestore.admin`) — Switches the next boot target back to the last known good release.
-- `/ms version` (`minestore.version`) — Displays website version, active inner release ID/channel, bootstrapper version, and any pending/staged update.
+- `/ms version` (`minestore.version`) — Displays website version, plugin version/channel, loader version, and any pending/staged update.
 
 ### Safety & Local Development
 - **Cryptographic verification**: Manifests are verified with pinned ECDSA P-256 public keys (`SHA256withECDSA`), anti-downgrade per-channel serial numbers, `bootstrapper.min_api` compatibility checks, HTTPS host allowlisting, and per-file SHA-256 + byte-size verification.

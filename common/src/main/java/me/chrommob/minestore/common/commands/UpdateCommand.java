@@ -20,7 +20,7 @@ public class UpdateCommand {
             user.sendMessage(Component.text("OTA updater is not available in this environment.").color(NamedTextColor.RED));
             return;
         }
-        user.sendMessage(Component.text("[MineStore] Checking and staging signed update...").color(NamedTextColor.YELLOW));
+        user.sendMessage(Component.text("Checking and staging signed update...").color(NamedTextColor.YELLOW));
         runAsync("MineStore-Update", () -> {
             MineStoreUpdater.ActionResult result = updater.approveAndStageUpdate();
             sendResult(user, result);
@@ -36,7 +36,7 @@ public class UpdateCommand {
             user.sendMessage(Component.text("OTA updater is not available in this environment.").color(NamedTextColor.RED));
             return;
         }
-        user.sendMessage(Component.text("[MineStore] Checking for signed updates...").color(NamedTextColor.YELLOW));
+        user.sendMessage(Component.text("Checking for signed updates...").color(NamedTextColor.YELLOW));
         runAsync("MineStore-UpdateCheck", () -> {
             MineStoreUpdater.ActionResult result = updater.checkForUpdates();
             sendResult(user, result);
@@ -66,7 +66,7 @@ public class UpdateCommand {
 
     private static void sendResult(CommonUser user, MineStoreUpdater.ActionResult result) {
         NamedTextColor color = result.isSuccess() ? NamedTextColor.GREEN : NamedTextColor.RED;
-        user.sendMessage(Component.text("[MineStore] " + result.getMessage()).color(color));
+        user.sendMessage(Component.text(result.getMessage()).color(color));
     }
 
     private static void runAsync(String threadName, Runnable task) {

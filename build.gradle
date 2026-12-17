@@ -15,6 +15,9 @@ java {
 	disableAutoTargetJvm()
 }
 
+def loaderVersion = project.property('loaderVersion').toString()
+def pluginVersion = project.property('pluginVersion').toString()
+
 allprojects {
     repositories {
         mavenCentral()
@@ -67,7 +70,7 @@ allprojects {
     def targetJavaVersion = 8
     def encoding = 'UTF-8'
     group = 'me.chrommob'
-    version = '3.9.2'
+    version = pluginVersion
     shadowJar {
         setArchiveFileName("${project.name}-${project.version}.jar")
         destinationDirectory = file("${projectDir}/build/libs/")
@@ -116,7 +119,7 @@ subprojects {
     }
 
     processResources {
-        def props = [version: project.version, "@version@": project.version]
+        def props = [version: loaderVersion, "@version@": loaderVersion]
         inputs.properties props
         filteringCharset 'UTF-8'
         filesMatching('plugin.yml') {
@@ -130,6 +133,10 @@ subprojects {
         filesMatching("fabric.mod.json") {
             expand props
         }
+
+        filesMatching("manifest.json") {
+            expand props
+        }
     }
 }
 
@@ -141,7 +148,7 @@ def finalJar = tasks.register('finalJar', Jar) {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     from zipTree(shadowJar.archiveFile)
     archiveClassifier = "final"
-    archiveFileName = "${project.name}-${project.version}.jar"
+    archiveFileName = "${project.name}-Loader-${loaderVersion}.jar"
     destinationDirectory = file("${projectDir}/build/libs/")
 }
 
@@ -365,7 +372,7 @@ tasks.register("generateOtaManifest", JavaExec) {
     mainClass = "me.chrommob.minestore.classloader.updater.ManifestTool"
 
     doFirst {
-        def releaseId = project.findProperty("otaReleaseId")?.toString() ?: "v${project.version}-local"
+        def releaseId = project.findProperty("otaReleaseId")?.toString() ?: pluginVersion
         def channel = project.findProperty("otaChannel")?.toString() ?: "stable"
         def serial = project.findProperty("otaSerial")?.toString() ?: "1"
         def minApi = project.findProperty("otaMinApi")?.toString() ?: "1"
@@ -376,7 +383,7 @@ tasks.register("generateOtaManifest", JavaExec) {
                 "build",
                 "--output-dir", otaBuildDir.get().asFile.absolutePath,
                 "--release-id", releaseId,
-                "--release-version", project.version.toString(),
+                "--release-version", pluginVersion,
                 "--channel", channel,
                 "--serial", serial,
                 "--min-api", minApi,

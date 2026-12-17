@@ -346,7 +346,7 @@ public class MineStoreUpdater {
 
         this.status = withModeAndChannel(prev, config.getMode(), config.getChannel(),
                 manifest.getReleaseId(), manifest.getReleaseVersion(), false, null);
-        return new ActionResult(true, "Update available: " + manifest.getReleaseVersion() + " (" + manifest.getReleaseId() + "). Run /ms update to stage it.");
+        return new ActionResult(true, "Update available: " + manifest.getReleaseVersion() + " (" + manifest.getChannel().configName() + "). Run /ms update to stage it.");
     }
 
     public synchronized ActionResult approveAndStageUpdate() {
@@ -378,7 +378,7 @@ public class MineStoreUpdater {
 
         UpdateStatus prev = this.status;
         if (manifest.getReleaseId().equals(prev.getStagedReleaseId())) {
-            return new ActionResult(true, "Release " + manifest.getReleaseVersion() + " (" + manifest.getReleaseId() + ") is already staged. Restart the server to apply it.");
+            return new ActionResult(true, "Release " + manifest.getReleaseVersion() + " is already staged. Restart the server to apply it.");
         }
         String currentTarget = readSingleLine(currentFile);
         if (!isEligibleTarget(manifest, prev.getActiveReleaseId(), blocked)) {
@@ -411,7 +411,7 @@ public class MineStoreUpdater {
                 prev.getLastGoodReleaseId(),
                 null
         );
-        return new ActionResult(true, "Staged MineStore " + manifest.getReleaseVersion() + " (" + manifest.getReleaseId() + "). Restart the server to apply it.");
+        return new ActionResult(true, "Staged MineStore " + manifest.getReleaseVersion() + ". Restart the server to apply it.");
     }
 
     public synchronized ActionResult rollbackToLastGood() {
@@ -446,7 +446,7 @@ public class MineStoreUpdater {
                 lastGoodId,
                 null
         );
-        return new ActionResult(true, "Rolled back next boot target to " + lastGoodManifest.getReleaseVersion() + " (" + lastGoodId + "). Restart the server to apply it.");
+        return new ActionResult(true, "Rolled back next boot target to " + lastGoodManifest.getReleaseVersion() + ". Restart the server to apply it.");
     }
 
     private ActionResult stageAndActivate(VerifiedRemoteManifest remote, PlatformSpec spec, ClassLoader parentClassLoader) {
